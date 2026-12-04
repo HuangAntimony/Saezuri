@@ -77,7 +77,7 @@ public enum SRT {
         } catch {
             let data = try Data(contentsOf: url, options: .mappedIfSafe)
             guard let japanese = String(data: data, encoding: .shiftJIS) else {
-                throw SubtitleError.invalid("无法读取 SRT 文字编码，请使用 UTF-8、UTF-16 或 Shift JIS。")
+                throw SubtitleError.invalid(String(localized: "Couldn’t read the SRT text. Use UTF-8, UTF-16, or Shift JIS.", bundle: .module))
             }
             text = japanese
         }
@@ -94,7 +94,9 @@ public enum SRT {
             if !line.trimmingCharacters(in: .whitespaces).isEmpty { block.append(line); continue }
             guard !block.isEmpty else { continue }
             let index = Int(block[0].trimmingCharacters(in: .whitespaces)) == nil ? 0 : 1
-            let error = SubtitleError.invalid("SRT 第 \(cues.count + 1) 条的时间或文字无效。")
+            var error: SubtitleError {
+                .invalid(String(localized: "SRT cue \(cues.count + 1) has invalid timing or text.", bundle: .module))
+            }
             guard block.count >= index + 2 else { throw error }
             let ranges = block[index].components(separatedBy: "-->")
             guard ranges.count == 2,
@@ -103,7 +105,7 @@ public enum SRT {
             cues.append(SubtitleCue(start: begin, end: end, text: caption))
             block.removeAll(keepingCapacity: true)
         }
-        guard !cues.isEmpty else { throw SubtitleError.invalid("SRT 文件没有字幕。") }
+        guard !cues.isEmpty else { throw SubtitleError.invalid(String(localized: "The SRT file contains no captions.", bundle: .module)) }
         return cues
     }
 

@@ -3,10 +3,7 @@ import AppKit
 @MainActor
 enum BluebirdIcon {
     static let template: NSImage = {
-        var url = Bundle.main.url(forResource: "StatusBirdTemplate", withExtension: "svg")
-        #if SWIFT_PACKAGE
-        if url == nil { url = Bundle.module.url(forResource: "StatusBirdTemplate", withExtension: "svg") }
-        #endif
+        let url = Bundle.module.url(forResource: "StatusBirdTemplate", withExtension: "svg")
         let image = url.flatMap { NSImage(contentsOf: $0) }
             ?? NSImage(systemSymbolName: "bird.fill", accessibilityDescription: "Saezuri")!
         image.isTemplate = true
@@ -28,7 +25,7 @@ final class PlayerStatusItem: NSObject, NSMenuDelegate {
         super.init()
         guard let button = item.button else { return }
         button.image = BluebirdIcon.template
-        button.toolTip = "Saezuri · 可拖入 M4B、SRT 或 EPUB"
+        button.toolTip = String(localized: "Saezuri · Drop M4B, SRT, or EPUB files", bundle: .module)
         let drop = StatusFileDrop(frame: button.bounds)
         drop.onOpen = { [weak session] in session?.open($0) }
         drop.autoresizingMask = [.width, .height]
@@ -40,29 +37,30 @@ final class PlayerStatusItem: NSObject, NSMenuDelegate {
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
-        action("打开书库", #selector(showLibrary), in: menu)
-        action("打开文件…", #selector(openFiles), in: menu)
+        action(String(localized: "Open Library", bundle: .module), #selector(showLibrary), in: menu)
+        action(String(localized: "Open Files…", bundle: .module), #selector(openFiles), in: menu)
         menu.addItem(.separator())
         if session.audioURL != nil {
             action(session.title, #selector(show), in: menu)
-            action(session.playing ? "暂停" : "播放", #selector(togglePlayback), in: menu)
+            action(session.playing ? String(localized: "Pause", bundle: .module) : String(localized: "Play", bundle: .module), #selector(togglePlayback), in: menu)
         }
-        let speeds = NSMenu(title: "播放倍速")
+        let speedTitle = String(localized: "Playback Speed", bundle: .module)
+        let speeds = NSMenu(title: speedTitle)
         for rate in PlayerSession.rates {
             let option = action(PlayerSession.rateLabel(rate), #selector(changeRate(_:)), in: speeds)
             option.representedObject = rate
             option.state = session.playbackRate == rate ? .on : .off
         }
-        let rateItem = NSMenuItem(title: "播放倍速", action: nil, keyEquivalent: "")
+        let rateItem = NSMenuItem(title: speedTitle, action: nil, keyEquivalent: "")
         rateItem.submenu = speeds
         menu.addItem(rateItem)
         menu.addItem(.separator())
-        action("显示字幕", #selector(showCaptions), in: menu).state = session.overlay.shown ? .on : .off
-        action("锁定字幕窗口", #selector(lock), in: menu).state = session.overlay.locked ? .on : .off
-        action("暂停时隐藏字幕", #selector(autoHide), in: menu).state = session.overlay.hideWhenPaused ? .on : .off
-        action("设置…", #selector(settings), in: menu)
+        action(String(localized: "Show Captions", bundle: .module), #selector(showCaptions), in: menu).state = session.overlay.shown ? .on : .off
+        action(String(localized: "Lock Caption Window", bundle: .module), #selector(lock), in: menu).state = session.overlay.locked ? .on : .off
+        action(String(localized: "Hide Captions When Paused", bundle: .module), #selector(autoHide), in: menu).state = session.overlay.hideWhenPaused ? .on : .off
+        action(String(localized: "Settings…", bundle: .module), #selector(settings), in: menu)
         menu.addItem(.separator())
-        menu.addItem(withTitle: "退出 Saezuri", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q").target = NSApp
+        menu.addItem(withTitle: String(localized: "Quit Saezuri", bundle: .module), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q").target = NSApp
     }
 
     @discardableResult private func action(_ title: String, _ selector: Selector, in menu: NSMenu) -> NSMenuItem {

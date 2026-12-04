@@ -10,16 +10,16 @@ struct SubtitleSettingsView: View {
     var body: some View {
         VStack(spacing: 0) {
             Form {
-                Section("字幕窗口") {
-                    Toggle("锁定字幕窗口", isOn: $overlay.locked)
-                    Toggle("暂停时隐藏字幕", isOn: $overlay.hideWhenPaused)
+                Section(String(localized: "Caption Window", bundle: .module)) {
+                    Toggle(String(localized: "Lock Caption Window", bundle: .module), isOn: $overlay.locked)
+                    Toggle(String(localized: "Hide Captions When Paused", bundle: .module), isOn: $overlay.hideWhenPaused)
                 }
-                Section("文字") {
-                    Picker("排版", selection: binding(\.vertical)) {
-                        Text("横排").tag(false)
-                        Text("竖排").tag(true)
+                Section(String(localized: "Text", bundle: .module)) {
+                    Picker(String(localized: "Orientation", bundle: .module), selection: binding(\.vertical)) {
+                        Text(String(localized: "Horizontal", bundle: .module)).tag(false)
+                        Text(String(localized: "Vertical", bundle: .module)).tag(true)
                     }.pickerStyle(.segmented)
-                    Picker("字体", selection: binding(\.fontName)) {
+                    Picker(String(localized: "Font", bundle: .module), selection: binding(\.fontName)) {
                         if !families.contains(overlay.style.fontName) {
                             Text(overlay.style.fontName).tag(overlay.style.fontName)
                         }
@@ -29,11 +29,11 @@ struct SubtitleSettingsView: View {
                         Slider(value: Binding(get: { overlay.style.size }, set: { value in
                             let size = value.rounded()
                             if size != overlay.style.size { overlay.style.size = size }
-                        }), in: 14...80) { Text("字号") }
-                            .accessibilityValue("\(Int(overlay.style.size)) 磅")
+                        }), in: 14...80) { Text(String(localized: "Font Size", bundle: .module)) }
+                            .accessibilityValue(String(localized: "\(Int(overlay.style.size)) points", bundle: .module))
                         Text("\(Int(overlay.style.size))").monospacedDigit()
                     }
-                    ColorPicker("字幕颜色", selection: Binding(get: { Color(nsColor: overlay.style.color) }, set: { color in
+                    ColorPicker(String(localized: "Caption Color", bundle: .module), selection: Binding(get: { Color(nsColor: overlay.style.color) }, set: { color in
                         if let rgb = NSColor(color).usingColorSpace(.sRGB) {
                             var style = overlay.style
                             style.red = rgb.redComponent; style.green = rgb.greenComponent; style.blue = rgb.blueComponent
@@ -41,17 +41,17 @@ struct SubtitleSettingsView: View {
                         }
                     }), supportsOpacity: false)
                 }
-                Section("尺寸与位置") {
-                    Slider(value: binding(\.lineFraction), in: 0.01...1) { Text(overlay.style.vertical ? "每列高度" : "每行宽度") }
-                    Slider(value: binding(\.horizontalPosition), in: 0...1) { Text("左右位置") }
-                    Slider(value: binding(\.verticalPosition), in: 0...1) { Text("上下位置") }
+                Section(String(localized: "Size and Position", bundle: .module)) {
+                    Slider(value: binding(\.lineFraction), in: 0.01...1) { Text(overlay.style.vertical ? String(localized: "Column Height", bundle: .module) : String(localized: "Line Width", bundle: .module)) }
+                    Slider(value: binding(\.horizontalPosition), in: 0...1) { Text(String(localized: "Horizontal Position", bundle: .module)) }
+                    Slider(value: binding(\.verticalPosition), in: 0...1) { Text(String(localized: "Vertical Position", bundle: .module)) }
                 }
             }.formStyle(.grouped).scrollContentBackground(.hidden)
             Divider()
             HStack {
-                Text(overlay.shortcutAvailable ? "字幕显隐  ⌥⌘L" : "⌥⌘L 已被占用").foregroundStyle(.secondary)
+                Text(overlay.shortcutAvailable ? String(localized: "Show/Hide Captions  ⌥⌘L", bundle: .module) : String(localized: "⌥⌘L Is Already in Use", bundle: .module)).foregroundStyle(.secondary)
                 Spacer()
-                Button("恢复默认外观") { overlay.style = CaptionStyle() }
+                Button(String(localized: "Restore Default Appearance", bundle: .module)) { overlay.style = CaptionStyle() }
             }.font(.caption).padding(.horizontal, 20).padding(.vertical, 10)
         }
     }

@@ -59,13 +59,13 @@ public actor CaptionGeneration {
         files = try CaptionFiles(audio: audio, book: book, root: storage)
         let saved: Alignment? = CaptionFiles.read(files?.alignment)
         if let result = saved?.output, result.complete {
-            await onStatus("正在读取已匹配的字幕…")
+            await onStatus(String(localized: "Loading matched captions…", bundle: .module))
             try await publish(result, update: onUpdate)
             return
         }
         transcript = CaptionFiles.read(files?.transcript) ?? Transcript()
         if let book {
-            await onStatus("正在准备 EPUB 匹配…")
+            await onStatus(String(localized: "Preparing EPUB alignment…", bundle: .module))
             let text = preparedBook
                 ? try JSONDecoder().decode([String].self, from: Data(contentsOf: book))
                 : try EPUBReader.sentences(from: book)
@@ -74,13 +74,13 @@ public actor CaptionGeneration {
                saved.inputCount <= transcript.cues.count, saved.lastInput == transcript.cues[saved.inputCount-1],
                matcher?.restore(checkpoint) == true {
                 alignment = saved
-                await onStatus("正在恢复已匹配的字幕…")
+                await onStatus(String(localized: "Resuming EPUB alignment…", bundle: .module))
                 try await publish(saved.output, update: onUpdate)
             }
         }
         defer { save() }
         if alignment.inputCount < transcript.cues.count {
-            await onStatus(book == nil ? "正在读取已转录的字幕…" : "正在匹配 EPUB 原文…")
+            await onStatus(book == nil ? String(localized: "Loading transcribed captions…", bundle: .module) : String(localized: "Aligning EPUB text…", bundle: .module))
             for start in stride(from: alignment.inputCount, to: transcript.cues.count, by: 32) {
                 try Task.checkCancellation()
                 let batch = Array(transcript.cues[start..<min(start + 32, transcript.cues.count)])

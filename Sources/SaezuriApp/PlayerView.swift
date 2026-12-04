@@ -9,7 +9,7 @@ enum OpenMedia {
         panel.allowedContentTypes = extensions.compactMap { UTType(filenameExtension: $0) }
         panel.allowsMultipleSelection = allowsMultiple
         panel.canChooseDirectories = false
-        panel.prompt = "打开"
+        panel.prompt = String(localized: "Open", bundle: .module)
         let completion: (NSApplication.ModalResponse) -> Void = { response in
             if response == .OK { session.open(panel.urls) }
         }
@@ -59,9 +59,9 @@ struct PlayerView: View {
                 if session.page == .settings {
                     VStack(spacing: 8) {
                         HStack {
-                            Text("设置").font(.largeTitle.bold())
+                            Text(String(localized: "Settings", bundle: .module)).font(.largeTitle.bold())
                             Spacer()
-                            Button("完成", action: session.leaveSettings)
+                            Button(String(localized: "Done", bundle: .module), action: session.leaveSettings)
                                 .buttonStyle(.glass).buttonBorderShape(.capsule).keyboardShortcut(.cancelAction)
                                 .accessibilityIdentifier("close-settings")
                         }.padding(.horizontal, 24).padding(.top, 12)
@@ -83,7 +83,7 @@ struct PlayerView: View {
                     Text(error).font(.callout).textSelection(.enabled)
                     Spacer()
                     Button { session.errorMessage = nil } label: { Image(systemName: "xmark") }
-                        .buttonStyle(.plain).accessibilityLabel("关闭错误提示")
+                        .buttonStyle(.plain).accessibilityLabel(String(localized: "Dismiss Error", bundle: .module))
                 }.foregroundStyle(.red).padding(10)
             }
         }
@@ -94,31 +94,32 @@ struct PlayerView: View {
     }
 
     private var settingsButton: some View {
-        Button(action: session.showSettings) { Label("设置", systemImage: "gearshape") }
-            .buttonStyle(.glass).buttonBorderShape(.capsule).help("设置  ⌘,")
+        Button(action: session.showSettings) { Label(String(localized: "Settings", bundle: .module), systemImage: "gearshape") }
+            .buttonStyle(.glass).buttonBorderShape(.capsule).help(String(localized: "Settings  ⌘,", bundle: .module))
     }
 
     private var libraryPage: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("书库").font(.largeTitle.bold())
+                    Text(String(localized: "Library", bundle: .module)).font(.largeTitle.bold())
                     if !session.library.isEmpty {
-                        Text("\(session.library.count) 本有声书").font(.callout).foregroundStyle(.secondary)
+                        Text(String(localized: "\(session.library.count) audiobooks", bundle: .module))
+                            .font(.callout).foregroundStyle(.secondary)
                     }
                 }
                 Spacer()
                 Button {
                     OpenMedia.choose(["m4b", "srt", "epub"], for: session, allowsMultiple: true)
-                } label: { Label("打开文件…", systemImage: "plus") }
-                    .buttonStyle(.glass).buttonBorderShape(.capsule).help("打开文件…  ⌘O")
+                } label: { Label(String(localized: "Open Files…", bundle: .module), systemImage: "plus") }
+                    .buttonStyle(.glass).buttonBorderShape(.capsule).help(String(localized: "Open Files…  ⌘O", bundle: .module))
                 settingsButton
             }
             if session.library.isEmpty {
                 ContentUnavailableView {
-                    Label("书库中还没有有声书", systemImage: "books.vertical")
+                    Label(String(localized: "No Audiobooks", bundle: .module), systemImage: "books.vertical")
                 } description: {
-                    Text("打开或拖入 M4B，可同时选择 SRT 或 EPUB。")
+                    Text(String(localized: "Open or drop an M4B file. You can also include an SRT or EPUB.", bundle: .module))
                 }
             } else {
                 LibraryView(books: session.library, selection: session.currentBook?.id, resume: session.resume)
@@ -152,9 +153,9 @@ struct PlayerView: View {
             .contentShape(.capsule)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("展开正在播放，" + session.title)
+        .accessibilityLabel(String(localized: "Expand Now Playing, \(session.title)", bundle: .module))
         .accessibilityIdentifier("expand-player")
-        .help("展开正在播放")
+        .help(String(localized: "Expand Now Playing", bundle: .module))
         .overlay(alignment: .trailing) {
             playPauseButton.padding(.trailing, 48)
         }
@@ -165,13 +166,13 @@ struct PlayerView: View {
         let artSize = min(214, max(132, size.height * 0.39))
         return VStack(spacing: size.height < 410 ? 6 : 14) {
             HStack {
-                Button(action: session.showLibrary) { Label("返回书库", systemImage: "chevron.down") }
+                Button(action: session.showLibrary) { Label(String(localized: "Back to Library", bundle: .module), systemImage: "chevron.down") }
                     .buttonStyle(.glass).buttonBorderShape(.capsule).keyboardShortcut(.cancelAction)
                     .accessibilityIdentifier("collapse-player")
                 Spacer()
                 settingsButton
             }
-            .overlay { Text("正在播放").font(.headline).foregroundStyle(.secondary).allowsHitTesting(false) }
+            .overlay { Text(String(localized: "Now Playing", bundle: .module)).font(.headline).foregroundStyle(.secondary).allowsHitTesting(false) }
             if wide {
                 HStack(spacing: 26) {
                     VStack(spacing: 16) {
@@ -212,32 +213,39 @@ struct PlayerView: View {
         VStack(alignment: alignment, spacing: 4) {
             Text(session.title).font(.title2.bold()).lineLimit(2)
                 .multilineTextAlignment(alignment == .center ? .center : .leading)
-            Text("\(session.cueCount) 条字幕").font(.callout).foregroundStyle(.secondary)
+            Text(String(localized: "\(session.cueCount) captions", bundle: .module))
+                .font(.callout).foregroundStyle(.secondary)
         }
     }
 
     private var transcriptSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                Text("逐句跟读").font(.headline)
+                Text(String(localized: "Transcript", bundle: .module)).font(.headline)
                 Spacer()
                 Menu {
-                    Picker("字幕来源", selection: Binding(get: { session.source.kind }, set: { kind in
+                    Picker(String(localized: "Caption Source", bundle: .module), selection: Binding(get: { session.source.kind }, set: { kind in
                         switch kind {
                         case .srt: if let srt = session.currentBook?.srt { session.useImported(srt) }
                         case .epub: if let epub = session.currentBook?.epub { session.useImported(epub) }
                         case nil: session.select(.speech)
                         }
                     })) {
-                        Text("日语转录").tag(nil as ImportedCompanion.Kind?)
-                        if session.currentBook?.srt != nil { Text("SRT 字幕").tag(Optional(ImportedCompanion.Kind.srt)) }
-                        if session.currentBook?.epub != nil { Text("EPUB 匹配").tag(Optional(ImportedCompanion.Kind.epub)) }
+                        Text(CaptionSource.label(for: nil)).tag(nil as ImportedCompanion.Kind?)
+                        if session.currentBook?.srt != nil {
+                            Text(CaptionSource.label(for: .srt)).tag(Optional(ImportedCompanion.Kind.srt))
+                        }
+                        if session.currentBook?.epub != nil {
+                            Text(CaptionSource.label(for: .epub)).tag(Optional(ImportedCompanion.Kind.epub))
+                        }
                     }.pickerStyle(.inline)
                     Divider()
-                    Button("导入 SRT 或 EPUB…") { OpenMedia.choose(["srt", "epub"], for: session, allowsMultiple: true) }
+                    Button(String(localized: "Import SRT or EPUB…", bundle: .module)) { OpenMedia.choose(["srt", "epub"], for: session, allowsMultiple: true) }
                 } label: { Label(session.source.label, systemImage: "captions.bubble") }
-                .accessibilityLabel("字幕来源，" + session.source.label).help("字幕来源 · " + session.status).fixedSize()
-                Toggle("悬浮字幕", isOn: Binding(get: { overlay.shown }, set: { if $0 != overlay.shown { overlay.toggle() } }))
+                .accessibilityLabel(String(localized: "Caption Source, \(session.source.label)", bundle: .module))
+                .help(String(localized: "Caption Source · \(session.status)", bundle: .module))
+                .fixedSize()
+                Toggle(String(localized: "Floating Captions", bundle: .module), isOn: Binding(get: { overlay.shown }, set: { if $0 != overlay.shown { overlay.toggle() } }))
                     .toggleStyle(.switch).controlSize(.small)
             }
             if session.generating && session.duration > 0 && session.processed > 0 {
@@ -251,7 +259,7 @@ struct PlayerView: View {
                     .equatable()
                     .id(session.generationID)
             } else {
-                Text(session.status.isEmpty ? "等待字幕…" : session.status)
+                Text(session.status.isEmpty ? String(localized: "Waiting for captions…", bundle: .module) : session.status)
                     .font(.callout).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -265,7 +273,7 @@ struct PlayerView: View {
                 .font(.headline).frame(width: 22, height: 25)
         }
         .buttonStyle(.glassProminent).buttonBorderShape(.circle)
-        .accessibilityLabel(session.playing ? "暂停" : "播放")
+        .accessibilityLabel(session.playing ? String(localized: "Pause", bundle: .module) : String(localized: "Play", bundle: .module))
         .accessibilityIdentifier("play-pause")
     }
 
@@ -277,16 +285,16 @@ struct PlayerView: View {
                 Text(Self.clock(session.duration))
             }.font(.caption.monospacedDigit()).foregroundStyle(.secondary)
             HStack(spacing: 20) {
-                transport("backward.end.fill", "上一句", enabled: session.canGoBack) { session.jump(forward: false) }
+                transport("backward.end.fill", String(localized: "Previous Sentence", bundle: .module), enabled: session.canGoBack) { session.jump(forward: false) }
                 playPauseButton
-                transport("forward.end.fill", "下一句", enabled: session.canGoForward) { session.jump(forward: true) }
+                transport("forward.end.fill", String(localized: "Next Sentence", bundle: .module), enabled: session.canGoForward) { session.jump(forward: true) }
             }
             .frame(maxWidth: .infinity)
             .overlay(alignment: .trailing) {
-                Picker("播放倍速", selection: Binding(get: { session.playbackRate }, set: { _ = session.setRate($0) })) {
+                Picker(String(localized: "Playback Speed", bundle: .module), selection: Binding(get: { session.playbackRate }, set: { _ = session.setRate($0) })) {
                     ForEach(PlayerSession.rates, id: \.self) { rate in Text(PlayerSession.rateLabel(rate)).tag(rate) }
                 }
-                .labelsHidden().fixedSize().help("播放倍速")
+                .labelsHidden().fixedSize().help(String(localized: "Playback Speed", bundle: .module))
             }
         }
         .padding(.horizontal, 18).padding(.vertical, 8)
@@ -302,7 +310,7 @@ struct PlayerView: View {
             adjusting = started
         })
         .disabled(session.duration <= 0)
-        .accessibilityLabel("播放进度")
+        .accessibilityLabel(String(localized: "Playback Position", bundle: .module))
     }
 
     private func transport(_ symbol: String, _ name: String, enabled: Bool, action: @escaping () -> Void) -> some View {

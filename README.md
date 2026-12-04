@@ -1,50 +1,54 @@
 # Saezuri
 
-在 Mac 上播放 M4B 有声书，并在其他应用上方显示同步的日语字幕。需要 Apple 芯片和 macOS 26 或更新版本。
+[简体中文](README.zh-CN.md)
 
-## 构建与运行
+Play M4B audiobooks on your Mac with synchronized Japanese captions that float above other apps. Requires Apple silicon and macOS 26 or later.
 
-安装包含 Swift 6.2 或更新版本的 Xcode 或 Command Line Tools，然后在项目目录运行以下命令。
+## Build and run
+
+Install Xcode or Command Line Tools with Swift 6.2 or later, then run this command from the project directory.
 
 ```sh
 make run
 ```
 
-这会构建并打开 `.build/Saezuri.app`。单独执行 `make app` 可生成应用。应用直接使用系统的 AVPlayer、AppKit 和 Speech 框架。
+This builds and opens `.build/Saezuri.app`. To build the app on its own, run `make app`. Saezuri uses the system AVPlayer, AppKit, and Speech frameworks.
 
-## 打开一本书
+The interface follows your macOS preferred languages. Saezuri supports English and Simplified Chinese, with English as the fallback.
 
-- 在「打开文件」中同时选择 M4B 和 SRT，按字幕文件的时间轴听读。
-- 只选择 M4B，应用会边播放边从书首生成日语字幕。首次使用可能需要下载系统日语模型。
-- 选择 M4B 和 EPUB，显示与朗读对齐的 EPUB 原文。书里没有的报幕、旁白会留白。切换到「日语转录」可以查看这部分朗读。
-- 把 M4B 拖到菜单栏的蓝鸟图标可以换书。播放时将 SRT 或 EPUB 拖到同一图标，即可给当前书导入字幕来源。也可以先拖字幕文件，再选择 M4B。
+## Open an audiobook
 
-## 书库与本地数据
+- Choose both an M4B and an SRT in **Open Files…** to follow along using the SRT timestamps.
+- Choose just an M4B and Saezuri generates Japanese captions from the beginning of the book while you listen. On first use, macOS may need to download its Japanese speech recognition model.
+- Choose an M4B and an EPUB to see the original book text aligned with the narration. Captions stay blank during announcements and narration that do not appear in the EPUB. Switch to **Japanese Transcription** to read those passages.
+- Drag an M4B onto the bluebird icon in the menu bar to switch books. Drop an SRT or EPUB onto the same icon to import a caption source for the current book. You can also drop the caption file first and then open the M4B.
 
-启动时显示全窗口书库。点击书目会直接展开「正在播放」，从上次的位置继续，并恢复字幕来源及已生成的字幕。点「返回书库」或按 Esc 可收起播放器，继续浏览书目。点击底部迷你播放条的封面、书名或向上箭头可再次展开。迷你播放条显示已播时间和总时长，可直接播放、暂停。展开「正在播放」后，可用全宽进度条定位。M4B 内嵌封面也会出现在 macOS「正在播放」中。
+## Library and local data
 
-| 文件 | Saezuri 保存的内容 | 导入后的原文件 |
+Saezuri opens to the full-window library. Select a book to expand **Now Playing**, resume where you left off, and restore the caption source and any generated captions. Click **Back to Library** or press Esc to collapse the player. Click the cover, title, or up arrow in the mini player to expand it again. The mini player shows elapsed time and total duration and lets you play or pause. In the expanded player, use the full-width progress bar to seek. Embedded M4B artwork also appears in macOS Now Playing.
+
+| File | What Saezuri saves | Keep the original file? |
 | --- | --- | --- |
-| M4B | 原文件的引用、播放位置和封面缩略图 | 播放及后续转录时需要保留 |
-| SRT | 每条字幕的起止时间和文本 | 显示「已导入」后可以删除 |
-| EPUB | 按阅读顺序提取的正文、已匹配字幕和续跑位置 | 显示「已导入」后即可删除，全书匹配可随后完成 |
+| M4B | A reference to the original file, playback position, and a cover thumbnail | Required for playback and future transcription |
+| SRT | The start time, end time, and text of each caption | Can be deleted after import is confirmed |
+| EPUB | Body text extracted in reading order, matched captions, and a checkpoint for resuming alignment | Can be deleted after import is confirmed. Alignment can continue afterward. |
 
-同一本书可以同时保留导入的 SRT 和 EPUB。在「字幕来源」中可随时切回已导入的数据。转录、正文、匹配结果和封面存放在 `~/Library/Application Support/moe.antimony.saezuri/`。
+A book can retain both an imported SRT and an EPUB. Use **Caption Source** to switch between imported sources at any time. Transcripts, extracted text, alignment results, and cover art are stored in `~/Library/Application Support/moe.antimony.saezuri/`.
 
-转录缓存保存 Apple Speech 返回的每个 token 的文字、起点和终点。匹配 EPUB 时，应用从这份缓存把时间对齐到原文字符，再按原文标点分段出字幕。朗读和原文有出入时，推算的字时会带上标记。更换 EPUB 可以复用同一份转录。再次打开同一本书及同一版正文会直接读取匹配结果。
+The transcription cache stores the text, start time, and end time of each token returned by Apple Speech. When aligning an EPUB, Saezuri uses those timings to align individual characters in the original text, then splits captions at the original punctuation. If the narration differs from the text, estimated character timings are marked as such. The same transcript can be reused with a different EPUB. Reopening the same audiobook and edition loads the saved alignment.
 
-## 播放与悬浮字幕
+## Playback and floating captions
 
-「正在播放」中可逐句跟读。当前句会随播放高亮，点击任一句可跳到它的开头。手动浏览后，点「回到播放位置」可恢复自动跟随。
+Follow along sentence by sentence in **Now Playing**. The current sentence is highlighted during playback. Click any sentence to jump to its start. After scrolling manually, click **Back to Playback Position** to resume automatic scrolling.
 
-使用 macOS「正在播放」控件或键盘媒体键暂停、恢复、跳到上一句和下一句。播放器和菜单栏都可设置 0.5–3 倍速。进度条可以定位到尚未生成字幕的段落，后台仍按全书顺序处理。
+Use macOS Now Playing controls or the keyboard media keys to pause, resume, or jump to the previous or next sentence. Set the playback speed from 0.5× to 3× in the player or the menu bar. You can seek to a part of the book whose captions are still pending while Saezuri continues processing the book in order.
 
-在窗口右上角点「设置」或按 **⌘,** 进入设置页，可调整横竖排、字体、字号、颜色、每行宽度或每列高度，以及屏幕位置。日文竖排从右向左换列。使用 **⌥⌘L** 在其他应用里切换字幕显隐，音频会继续播放。
+Click **Settings** in the upper-right corner or press **⌘,** to adjust text orientation, font, font size, and color. Vertical Japanese text is arranged in columns from right to left. Press **⌥⌘L** from any app to show or hide captions while audio continues playing.
 
-字幕窗口默认锁定，鼠标可直接点击下方应用。在菜单栏或「设置」取消「锁定字幕窗口」，拖动字幕内部可移动位置，指针靠近边缘或四角会显示缩放提示，在边框内外都能开始拖动。启用「暂停时隐藏字幕」后，恢复播放会重新显示当前字幕。用快捷键手动隐藏的字幕会保持隐藏。
+The caption window is locked by default, so mouse clicks pass through to the app underneath. Turn off **Lock Caption Window** in the menu bar or **Settings**, then drag inside the window to move it or drag an edge or corner to resize it. You can begin resizing from either side of the border. When **Hide Captions When Paused** is enabled, resuming playback shows the current caption again. Captions hidden manually with the shortcut stay hidden.
 
-## 验证
+## Verification
 
-执行 `make test` 运行字幕时间轴和日语匹配的回归测试。整体验收使用本地 `testdata/` 中的 M4B、EPUB 和 SRT，整个目录由 Git 忽略。运行 `make acceptance` 会读取三份样本，检查真实 SRT 跳转点，并通过应用使用的同一套转录与匹配逻辑处理全书。已有的本地转录缓存会被复用。
+Run `make test` for the caption timeline and Japanese alignment regression tests. The full acceptance suite uses local M4B, EPUB, and SRT fixtures in the Git-ignored `testdata/` directory. Run `make acceptance` to load all three fixtures, verify real SRT seek points, and process the full book using the same transcription and alignment code as the app. Existing local transcripts are reused.
 
-[首版实机验收记录](docs/acceptance.md)
+[Initial acceptance test notes (Chinese)](docs/acceptance.md)

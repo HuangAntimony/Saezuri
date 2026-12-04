@@ -39,7 +39,7 @@ struct GenerationCacheTests {
         let restored = Capture()
         try await CaptionGeneration(storage: dir).run(audio: audio, book: book, preparedBook: true,
             onUpdate: { batch, _ in await restored.append(batch) }, onStatus: { await restored.status($0) })
-        #expect(await restored.messages.contains("正在恢复已匹配的字幕…"))
+        #expect(await restored.messages.contains(String(localized: "Resuming EPUB alignment…", bundle: .module)))
         #expect(await restored.cues.map(\.text) == sentences)
 
         let renamedAudio = dir.appendingPathComponent("renamed.m4b")
@@ -49,7 +49,7 @@ struct GenerationCacheTests {
         try await CaptionGeneration(storage: dir).run(audio: renamedAudio, book: book, preparedBook: true,
             onUpdate: { batch, _ in await complete.append(batch) }, onStatus: { await complete.status($0) })
         #expect(await complete.cues == restored.cues)
-        #expect(await complete.messages == ["正在读取已匹配的字幕…"])
+        #expect(await complete.messages == [String(localized: "Loading matched captions…", bundle: .module)])
 
         // A revised EPUB with the same path must not use the previous alignment.
         try JSONEncoder().encode(SavedSpeech(cues: speech)).write(to: raw)

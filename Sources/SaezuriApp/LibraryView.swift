@@ -16,13 +16,15 @@ struct LibraryView: View {
                                 .frame(width: 66, height: 70)
                             VStack(alignment: .leading, spacing: 6) {
                                 Text(book.title).font(.title3.weight(.semibold)).lineLimit(2)
-                                Text(book.sourceLabel + " · " + book.cueCount.formatted() + " 条字幕")
+                                let source = CaptionSource.label(for: book.activeSource)
+                                let captions = String(localized: "\(book.cueCount) captions", bundle: .module)
+                                Text(verbatim: "\(source) · \(captions)")
                                     .font(.callout).foregroundStyle(.secondary).lineLimit(1)
                             }
                             Spacer(minLength: 6)
                             if selected {
                                 Image(systemName: "waveform").foregroundStyle(.tint)
-                                    .accessibilityLabel("当前有声书")
+                                    .accessibilityLabel(String(localized: "Current Audiobook", bundle: .module))
                             }
                             if book.duration > 0 {
                                 VStack(alignment: .trailing, spacing: 6) {

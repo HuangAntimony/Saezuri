@@ -41,13 +41,6 @@ struct LibraryBook: Codable, Identifiable {
     var cueCount = 0
     var captionsComplete = false
 
-    var sourceLabel: String {
-        switch activeSource {
-        case .srt: return "SRT 字幕"
-        case .epub: return "EPUB 匹配"
-        default: return "日语转录"
-        }
-    }
 }
 
 struct ListeningHistory {

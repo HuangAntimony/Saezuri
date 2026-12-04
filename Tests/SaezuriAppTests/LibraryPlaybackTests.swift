@@ -51,7 +51,8 @@ struct LibraryPlaybackTests {
         session.showBook()
         #expect(!session.playerExpanded && session.audioURL == nil)
         #expect(send([srt]))
-        try await wait("独立导入 SRT") { session.status.hasPrefix("已导入") }
+        let imported = String(localized: "Imported \(srt.lastPathComponent). Open the corresponding M4B file.", bundle: .module)
+        try await wait("独立导入 SRT") { session.status == imported }
         try fm.removeItem(at: srt)
         #expect(send([audio]))
         try await wait("SRT、封面和播放时长") {
@@ -70,13 +71,13 @@ struct LibraryPlaybackTests {
         let artwork = try #require(now?[MPMediaItemPropertyArtwork] as? MPMediaItemArtwork)
         #expect(artwork.bounds.width > 50)
 
-        let panel = try #require(NSApp.windows.first { $0.title == "Saezuri 字幕" })
+        let panel = try #require(NSApp.windows.first { $0.title == String(localized: "Saezuri Captions", bundle: .module) })
         #expect(panel.isVisible && panel.ignoresMouseEvents)
         let menu = try #require(status.item.menu)
         status.menuNeedsUpdate(menu)
-        menu.performActionForItem(at: menu.indexOfItem(withTitle: "打开书库"))
+        menu.performActionForItem(at: menu.indexOfItem(withTitle: String(localized: "Open Library", bundle: .module)))
         #expect(session.page == .library && !session.playing && abs(session.position - 15) < 0.1)
-        menu.performActionForItem(at: menu.indexOfItem(withTitle: "设置…"))
+        menu.performActionForItem(at: menu.indexOfItem(withTitle: String(localized: "Settings…", bundle: .module)))
         #expect(session.page == .settings && !session.playing)
         session.showSettings()
         session.leaveSettings()
@@ -92,7 +93,7 @@ struct LibraryPlaybackTests {
         session.resume(try #require(session.currentBook))
         try await wait("点选暂停中的书目后展开并继续播放") { session.page == .book && session.playing }
         session.setPlaying(false)
-        menu.performActionForItem(at: menu.indexOfItem(withTitle: "锁定字幕窗口"))
+        menu.performActionForItem(at: menu.indexOfItem(withTitle: String(localized: "Lock Caption Window", bundle: .module)))
         #expect(!overlay.locked && !panel.ignoresMouseEvents)
         let view = try #require(panel.contentView as? CaptionCanvas)
         let original = panel.frame
@@ -112,7 +113,7 @@ struct LibraryPlaybackTests {
         try await wait("锁定后外缘点击穿透") {
             NSWindow.windowNumber(at: CGPoint(x: resized.maxX - 2, y: resized.midY), belowWindowWithWindowNumber: 0) != panel.windowNumber
         }
-        menu.performActionForItem(at: menu.indexOfItem(withTitle: "暂停时隐藏字幕"))
+        menu.performActionForItem(at: menu.indexOfItem(withTitle: String(localized: "Hide Captions When Paused", bundle: .module)))
         #expect(!panel.isVisible)
         #expect(session.setRate(1.75))
         #expect(session.player.rate == 0)

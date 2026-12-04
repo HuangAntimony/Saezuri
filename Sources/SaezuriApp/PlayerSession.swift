@@ -20,11 +20,13 @@ enum CaptionSource: Equatable {
         return true
     }
 
-    var label: String {
-        switch self {
-        case .speech: return "日语转录"
-        case .srt: return "SRT 字幕"
-        case .epub: return "EPUB 匹配"
+    var label: String { Self.label(for: kind) }
+
+    static func label(for kind: ImportedCompanion.Kind?) -> String {
+        switch kind {
+        case nil: return String(localized: "Japanese Transcription", bundle: .module)
+        case .srt: return String(localized: "SRT Captions", bundle: .module)
+        case .epub: return String(localized: "EPUB Alignment", bundle: .module)
         }
     }
 }
@@ -98,7 +100,7 @@ final class PlayerSession: ObservableObject {
         if let data = defaults.data(forKey: "unassignedCaptionSources"),
            let records = try? JSONDecoder().decode([ImportedCompanion].self, from: data), let first = records.first {
             pendingImport = (UUID(), first.source(in: store), Task { records })
-            status = "已导入" + records.map(\.name).joined(separator: "、") + "，请打开对应的 M4B。"
+            status = Self.pendingImportStatus(records)
         }
         player.defaultRate = Float(playbackRate)
         player.actionAtItemEnd = .pause
@@ -122,7 +124,7 @@ final class PlayerSession: ObservableObject {
         let sub = urls.first { $0.pathExtension.lowercased() == "srt" }
         let book = urls.first { $0.pathExtension.lowercased() == "epub" }
         guard audio != nil || sub != nil || book != nil else {
-            errorMessage = "请选择 M4B、SRT 或 EPUB 文件。"
+            errorMessage = String(localized: "Choose an M4B, SRT, or EPUB file.", bundle: .module)
             return
         }
         let suppliedSource = sub.map(CaptionSource.srt) ?? book.map(CaptionSource.epub)
@@ -139,7 +141,7 @@ final class PlayerSession: ObservableObject {
             let urls = [sub, book].compactMap { $0 }
             let task = Task.detached(priority: .userInitiated) { try urls.map(store.importFile) }
             pendingImport = (id, suppliedSource, task)
-            status = "正在导入字幕来源…"
+            status = String(localized: "Importing caption sources…", bundle: .module)
             Task {
                 do {
                     let records = try await task.value
@@ -147,11 +149,11 @@ final class PlayerSession: ObservableObject {
                     if let data = try? JSONEncoder().encode(records) {
                         history.defaults.set(data, forKey: "unassignedCaptionSources")
                     }
-                    status = "已导入" + records.map(\.name).joined(separator: "、") + "，请打开对应的 M4B。"
+                    status = Self.pendingImportStatus(records)
                 } catch {
                     guard pendingImport?.id == id else { return }
                     pendingImport = nil
-                    status = "字幕导入失败"
+                    status = String(localized: "Couldn’t import captions", bundle: .module)
                     errorMessage = error.localizedDescription
                 }
             }
@@ -166,7 +168,7 @@ final class PlayerSession: ObservableObject {
 
     func resume(_ book: LibraryBook) {
         guard let url = book.file.url, MediaFileIdentity.bookID(url) == book.id else {
-            errorMessage = "找不到《" + book.title + "》的 M4B，请重新打开原文件。"
+            errorMessage = String(localized: "Couldn’t find the M4B for “\(book.title)”. Reopen the original file.", bundle: .module)
             return
         }
         let sameBook = currentBook?.id == book.id
@@ -201,7 +203,7 @@ final class PlayerSession: ObservableObject {
             Task { @MainActor in
                 guard let self, observed === self.player.currentItem else { return }
                 if observed.status == .failed {
-                    self.errorMessage = observed.error?.localizedDescription ?? "无法播放这份有声书。"
+                    self.errorMessage = observed.error?.localizedDescription ?? String(localized: "This audiobook couldn’t be played.", bundle: .module)
                     self.playWhenReady = nil
                     self.refreshPlaybackState()
                 }
@@ -260,7 +262,7 @@ final class PlayerSession: ObservableObject {
         generationID = id
         timeline = CueTimeline()
         cueCount = 0; processed = 0; generating = true
-        status = "正在准备字幕…"
+        status = String(localized: "Preparing captions…", bundle: .module)
         updateCaption()
         syncNowPlaying()
         generation = Task { [weak self] in
@@ -291,7 +293,7 @@ final class PlayerSession: ObservableObject {
                     }.value
                     try Task.checkCancellation()
                     self.timeline = CueTimeline(cues)
-                    self.status = "已导入 " + (imported?.name ?? "SRT")
+                    self.status = String(localized: "Imported \(imported?.name ?? "SRT")", bundle: .module)
                 case .speech, .epub:
                     let book: URL?
                     if case .epub(let url) = ready { book = url } else { book = nil }
@@ -301,9 +303,9 @@ final class PlayerSession: ObservableObject {
                         await self?.setStatus(message, id: id)
                     })
                     try Task.checkCancellation()
-                    let emptyResult = book == nil ? "未识别到日语朗读" : "没有匹配到 EPUB 原文"
-                    let result = self.cueCount == 0 ? emptyResult : "全书字幕已就绪"
-                    self.status = book == nil ? result : "EPUB 已导入 · " + result
+                    let emptyResult = book == nil ? String(localized: "No Japanese narration was recognized", bundle: .module) : String(localized: "No narration matched the EPUB text", bundle: .module)
+                    let result = self.cueCount == 0 ? emptyResult : String(localized: "Captions are ready for the entire audiobook", bundle: .module)
+                    self.status = book == nil ? result : String(localized: "EPUB imported · \(result)", bundle: .module)
                 }
                 guard self.generationID == id else { return }
                 self.cueCount = self.timeline.cues.count
@@ -315,7 +317,7 @@ final class PlayerSession: ObservableObject {
             } catch {
                 guard self.generationID == id, !Task.isCancelled else { return }
                 self.generating = false
-                self.status = "字幕加载失败"
+                self.status = String(localized: "Couldn’t load captions", bundle: .module)
                 self.errorMessage = error.localizedDescription
                 self.syncNowPlaying()
             }
@@ -357,8 +359,16 @@ final class PlayerSession: ObservableObject {
         if wasEmpty && cueCount > 0 { syncNowPlaying() }
     }
 
+    private static func pendingImportStatus(_ records: [ImportedCompanion]) -> String {
+        let names = ListFormatter.localizedString(byJoining: records.map(\.name))
+        return String(localized: "Imported \(names). Open the corresponding M4B file.", bundle: .module)
+    }
+
     private func setStatus(_ value: String, id: UUID) {
-        if generationID == id { status = source.usesTranscription && currentBook?.activeSource == .epub ? "EPUB 已导入 · " + value : value }
+        guard generationID == id else { return }
+        status = source.usesTranscription && currentBook?.activeSource == .epub
+            ? String(localized: "EPUB imported · \(value)", bundle: .module)
+            : value
     }
 
     func setPlaying(_ active: Bool) {

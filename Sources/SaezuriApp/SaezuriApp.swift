@@ -67,26 +67,26 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
             return menu
         }
         let appMenu = submenu("Saezuri")
-        appMenu.addItem(withTitle: "关于 Saezuri", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        appMenu.addItem(withTitle: String(localized: "About Saezuri", bundle: .module), action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
         appMenu.addItem(.separator())
-        appMenu.addItem(withTitle: "设置…", action: #selector(showSettings), keyEquivalent: ",").target = self
+        appMenu.addItem(withTitle: String(localized: "Settings…", bundle: .module), action: #selector(showSettings), keyEquivalent: ",").target = self
         appMenu.addItem(.separator())
-        appMenu.addItem(withTitle: "隐藏 Saezuri", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
-        appMenu.addItem(withTitle: "退出 Saezuri", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-        let file = submenu("文件")
-        file.addItem(withTitle: "打开文件…", action: #selector(openFiles), keyEquivalent: "o").target = self
-        file.addItem(withTitle: "关闭窗口", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
-        let playback = submenu("播放")
-        let play = playback.addItem(withTitle: "播放／暂停", action: #selector(togglePlayback), keyEquivalent: " ")
+        appMenu.addItem(withTitle: String(localized: "Hide Saezuri", bundle: .module), action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        appMenu.addItem(withTitle: String(localized: "Quit Saezuri", bundle: .module), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        let file = submenu(String(localized: "File", bundle: .module))
+        file.addItem(withTitle: String(localized: "Open Files…", bundle: .module), action: #selector(openFiles), keyEquivalent: "o").target = self
+        file.addItem(withTitle: String(localized: "Close Window", bundle: .module), action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        let playback = submenu(String(localized: "Playback", bundle: .module))
+        let play = playback.addItem(withTitle: String(localized: "Play/Pause", bundle: .module), action: #selector(togglePlayback), keyEquivalent: " ")
         play.target = self
         play.keyEquivalentModifierMask = []
-        playback.addItem(withTitle: "上一句", action: #selector(previousSentence), keyEquivalent: "[").target = self
-        playback.addItem(withTitle: "下一句", action: #selector(nextSentence), keyEquivalent: "]").target = self
+        playback.addItem(withTitle: String(localized: "Previous Sentence", bundle: .module), action: #selector(previousSentence), keyEquivalent: "[").target = self
+        playback.addItem(withTitle: String(localized: "Next Sentence", bundle: .module), action: #selector(nextSentence), keyEquivalent: "]").target = self
         playback.addItem(.separator())
-        playback.addItem(withTitle: "显示／隐藏字幕", action: #selector(toggleOverlay), keyEquivalent: "").target = self
-        let windows = submenu("窗口")
-        windows.addItem(withTitle: "书库", action: #selector(showLibrary), keyEquivalent: "1").target = self
-        windows.addItem(withTitle: "当前有声书", action: #selector(showNowPlaying), keyEquivalent: "2").target = self
+        playback.addItem(withTitle: String(localized: "Show/Hide Captions", bundle: .module), action: #selector(toggleOverlay), keyEquivalent: "").target = self
+        let windows = submenu(String(localized: "Window", bundle: .module))
+        windows.addItem(withTitle: String(localized: "Library", bundle: .module), action: #selector(showLibrary), keyEquivalent: "1").target = self
+        windows.addItem(withTitle: String(localized: "Current Audiobook", bundle: .module), action: #selector(showNowPlaying), keyEquivalent: "2").target = self
         NSApp.windowsMenu = windows
         NSApp.mainMenu = bar
     }

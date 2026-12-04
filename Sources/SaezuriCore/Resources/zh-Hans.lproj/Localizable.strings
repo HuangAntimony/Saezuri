@@ -1,0 +1,16 @@
+"Aligning EPUB text…" = "正在匹配 EPUB 原文…";
+"An EPUB chapter is too large." = "EPUB 的单个正文章节过大。";
+"Couldn’t read %@ in the EPUB." = "无法读取 EPUB 内的 %@。";
+"Couldn’t read the SRT text. Use UTF-8, UTF-16, or Shift JIS." = "无法读取 SRT 文字编码，请使用 UTF-8、UTF-16 或 Shift JIS。";
+"Downloading the Japanese speech recognition model…" = "正在下载日语识别模型…";
+"Japanese speech recognition is currently unavailable on this Mac." = "此 Mac 暂时无法使用日语语音识别。";
+"Loading matched captions…" = "正在读取已匹配的字幕…";
+"Loading transcribed captions…" = "正在读取已转录的字幕…";
+"Preparing EPUB alignment…" = "正在准备 EPUB 匹配…";
+"Resuming EPUB alignment…" = "正在恢复已匹配的字幕…";
+"SRT cue %lld has invalid timing or text." = "SRT 第 %lld 条的时间或文字无效。";
+"The EPUB contains no text to align." = "EPUB 中没有可以匹配的正文。";
+"The EPUB structure or text format is invalid." = "EPUB 目录或正文格式无效。";
+"The SRT file contains no captions." = "SRT 文件没有字幕。";
+"The transcription start time is invalid." = "转录起点无效。";
+"Transcribing Japanese narration…" = "正在转录日语朗读…";

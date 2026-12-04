@@ -13,7 +13,10 @@ app: $(ICON)
 	mkdir -p "$(APP)/Contents/MacOS" "$(APP)/Contents/Resources"
 	cp ".build/$(CONFIG)/Saezuri" "$(APP)/Contents/MacOS/Saezuri"
 	cp App/Info.plist "$(APP)/Contents/Info.plist"
-	cp "$(ICON)" Sources/SaezuriApp/Resources/StatusBirdTemplate.svg "$(APP)/Contents/Resources/"
+	cp "$(ICON)" "$(APP)/Contents/Resources/"
+	ditto ".build/$(CONFIG)/Saezuri_SaezuriApp.bundle" "$(APP)/Contents/Resources/Saezuri_SaezuriApp.bundle"
+	ditto ".build/$(CONFIG)/Saezuri_SaezuriCore.bundle" "$(APP)/Contents/Resources/Saezuri_SaezuriCore.bundle"
+	ditto App/zh-Hans.lproj "$(APP)/Contents/Resources/zh-Hans.lproj"
 	/usr/bin/codesign --force --sign - "$(APP)"
 
 $(ICON): App/Artwork/Bluebird.svg Scripts/BuildAppIcon.swift

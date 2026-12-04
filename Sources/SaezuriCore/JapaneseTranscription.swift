@@ -8,8 +8,8 @@ public enum JapaneseTranscription {
 
         var errorDescription: String? {
             switch self {
-            case .unavailable: return "此 Mac 暂时无法使用日语语音识别。"
-            case .invalidStart: return "转录起点无效。"
+            case .unavailable: return String(localized: "Japanese speech recognition is currently unavailable on this Mac.", bundle: .module)
+            case .invalidStart: return String(localized: "The transcription start time is invalid.", bundle: .module)
             }
         }
     }
@@ -35,12 +35,12 @@ public enum JapaneseTranscription {
         try Task.checkCancellation()
         _ = try await AssetInventory.reserve(locale: locale)
         if let install = try await AssetInventory.assetInstallationRequest(supporting: [recognizer]) {
-            await onStatus("正在下载日语识别模型…")
+            await onStatus(String(localized: "Downloading the Japanese speech recognition model…", bundle: .module))
             try await install.downloadAndInstall()
         }
 
         try Task.checkCancellation()
-        await onStatus("正在转录日语朗读…")
+        await onStatus(String(localized: "Transcribing Japanese narration…", bundle: .module))
         let analyzer = SpeechAnalyzer(modules: [recognizer])
         try await withTaskCancellationHandler {
             do {

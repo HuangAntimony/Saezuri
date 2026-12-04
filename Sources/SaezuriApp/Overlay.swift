@@ -59,7 +59,7 @@ final class CaptionOverlay: ObservableObject {
         hideWhenPaused = defaults.bool(forKey: "hideWhenPaused")
         window = CaptionPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
                          backing: .buffered, defer: false)
-        window.title = "Saezuri 字幕"
+        window.title = String(localized: "Saezuri Captions", bundle: .module)
         window.isOpaque = false
         window.backgroundColor = .clear
         window.hasShadow = false

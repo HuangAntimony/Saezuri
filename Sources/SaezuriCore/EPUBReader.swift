@@ -29,7 +29,7 @@ public enum EPUBReader {
                 finishParagraph(&paragraph, into: &sentences)
             }
         }
-        guard !sentences.isEmpty else { throw SubtitleError.invalid("EPUB 中没有可以匹配的正文。") }
+        guard !sentences.isEmpty else { throw SubtitleError.invalid(String(localized: "The EPUB contains no text to align.", bundle: .module)) }
         return sentences
     }
 
@@ -37,7 +37,7 @@ public enum EPUBReader {
         node.attribute(forName: name)?.stringValue
     }
 
-    private static func invalidBook() -> SubtitleError { .invalid("EPUB 目录或正文格式无效。") }
+    private static func invalidBook() -> SubtitleError { .invalid(String(localized: "The EPUB structure or text format is invalid.", bundle: .module)) }
 
     private static func resolve(_ href: String, against base: String) throws -> String {
         let path = (href.components(separatedBy: "#").first ?? "").removingPercentEncoding ?? href
@@ -79,12 +79,14 @@ public enum EPUBReader {
         while let chunk = try input.read(upToCount: 64 * 1024), !chunk.isEmpty {
             try Task.checkCancellation()
             guard data.count + chunk.count <= 64 * 1024 * 1024 else {
-                throw SubtitleError.invalid("EPUB 的单个正文章节过大。")
+                throw SubtitleError.invalid(String(localized: "An EPUB chapter is too large.", bundle: .module))
             }
             data.append(chunk)
         }
         process.waitUntilExit()
-        guard process.terminationStatus == 0 else { throw SubtitleError.invalid("无法读取 EPUB 内的 \(member)。") }
+        guard process.terminationStatus == 0 else {
+            throw SubtitleError.invalid(String(localized: "Couldn’t read \(member) in the EPUB.", bundle: .module))
+        }
         return try XMLDocument(data: data, options: [.nodeLoadExternalEntitiesNever, .nodePreserveWhitespace])
     }
 

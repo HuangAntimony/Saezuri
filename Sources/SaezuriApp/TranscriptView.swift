@@ -42,7 +42,7 @@ struct TranscriptView: View, Equatable {
                         .buttonStyle(.plain)
                         .accessibilityAddTraits(active ? .isSelected : [])
                         .accessibilityIdentifier("caption-\(i)")
-                        .accessibilityHint("跳到这一句")
+                        .accessibilityHint(String(localized: "Jump to this sentence", bundle: .module))
                         .id(i)
                     }
                 }
@@ -55,7 +55,7 @@ struct TranscriptView: View, Equatable {
             }
             .overlay(alignment: .bottomTrailing) {
                 if !following, let readingIndex {
-                    Button("回到播放位置") {
+                    Button(String(localized: "Back to Playback Position", bundle: .module)) {
                         reader.scrollTo(readingIndex, anchor: .center)
                         following = true
                     }.buttonStyle(.glass).padding(6)
