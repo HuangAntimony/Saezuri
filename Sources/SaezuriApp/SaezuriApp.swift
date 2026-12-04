@@ -16,6 +16,7 @@ enum SaezuriApplication {
 private final class AppDelegate: NSObject, NSApplicationDelegate {
     private var session: PlayerSession!
     private var window: NSWindow!
+    private var statusItem: PlayerStatusItem?
     private var queued: [URL] = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -31,6 +32,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
         window.center()
         window.setFrameAutosaveName("SaezuriPlayer")
         configureMenu()
+        statusItem = PlayerStatusItem(session: session, showPlayer: { [weak self] in self?.showPlayer() })
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         // Finder supplies open-document events. Explicit paths also work when
@@ -49,6 +51,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
         window?.makeKeyAndOrderFront(nil)
         return true
     }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     func applicationWillTerminate(_ notification: Notification) { session?.stop() }
 
@@ -86,5 +90,9 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func previousSentence() { session.jump(forward: false) }
     @objc private func nextSentence() { session.jump(forward: true) }
     @objc private func toggleOverlay() { session.overlay.toggle() }
-    @objc private func showPlayer() { window.makeKeyAndOrderFront(nil) }
+    @objc private func showPlayer() {
+        NSApp.activate(ignoringOtherApps: true)
+        window.deminiaturize(nil)
+        window.makeKeyAndOrderFront(nil)
+    }
 }

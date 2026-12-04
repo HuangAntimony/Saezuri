@@ -1,4 +1,5 @@
 APP := .build/Saezuri.app
+ICON := .build/Bluebird.icns
 CONFIG ?= release
 DEVELOPER := $(shell xcode-select -p)
 # Standalone Command Line Tools ship Swift Testing separately from the XCTest bundle.
@@ -7,12 +8,17 @@ TEST_FLAGS := --disable-xctest -Xswiftc -external-plugin-path -Xswiftc $(DEVELOP
 endif
 
 .PHONY: app run test acceptance
-app:
+app: $(ICON)
 	swift build -c $(CONFIG) --arch arm64 --product Saezuri
-	mkdir -p "$(APP)/Contents/MacOS"
+	mkdir -p "$(APP)/Contents/MacOS" "$(APP)/Contents/Resources"
 	cp ".build/$(CONFIG)/Saezuri" "$(APP)/Contents/MacOS/Saezuri"
 	cp App/Info.plist "$(APP)/Contents/Info.plist"
+	cp "$(ICON)" Sources/SaezuriApp/Resources/StatusBirdTemplate.svg "$(APP)/Contents/Resources/"
 	/usr/bin/codesign --force --sign - "$(APP)"
+
+$(ICON): App/Artwork/Bluebird.svg Scripts/BuildAppIcon.swift
+	swift Scripts/BuildAppIcon.swift "$<" .build/Bluebird.iconset
+	/usr/bin/iconutil -c icns .build/Bluebird.iconset -o "$@"
 
 run: app
 	open "$(APP)"

@@ -4,7 +4,7 @@ import MediaPlayer
 import SaezuriCore
 import SwiftUI
 
-enum CaptionSource {
+enum CaptionSource: Equatable {
     case speech, srt(URL), epub(URL)
 
     var usesTranscription: Bool {
@@ -23,6 +23,9 @@ enum CaptionSource {
 
 @MainActor
 final class PlayerSession: ObservableObject {
+    static let rates = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3.0]
+    static func rateLabel(_ rate: Double) -> String { rate.formatted() + "×" }
+    @Published private(set) var playbackRate: Double
     @Published private(set) var audioURL: URL?
     @Published private(set) var title = ""
     @Published private(set) var duration = 0.0
@@ -35,9 +38,18 @@ final class PlayerSession: ObservableObject {
     @Published private(set) var status = ""
     @Published private(set) var generating = false
     @Published var errorMessage: String?
+    @Published private(set) var library: [LibraryBook]
+    @Published var showingLibrary = false
 
     let player = AVPlayer()
     let overlay: CaptionOverlay
+    private let history: ListeningHistory
+    private let store: CompanionStore
+    private var artwork: MPMediaItemArtwork?
+    var currentBook: LibraryBook? { audioURL == nil ? nil : library.first }
+    private var lastSave = Date.distantPast
+    // Non-nil until the new AVPlayerItem is ready for its initial seek.
+    private var playWhenReady: Bool?
     private var timeline = CueTimeline()
     private var observer: Any?
     private var playbackObservation: NSKeyValueObservation?
@@ -45,18 +57,30 @@ final class PlayerSession: ObservableObject {
     private var endedObserver: NSObjectProtocol?
     private var generation: Task<Void, Never>?
     private var lastSpeechJob: Task<Void, Never>?
-    private var pendingSource: CaptionSource?
+    private var pendingImport: (id: UUID, choice: CaptionSource, task: Task<[ImportedCompanion], Error>)?
     private var generationID = UUID()
     private var seekID: UUID?
     private var remoteTargets: [(MPRemoteCommand, Any)] = []
 
-    init(overlay: CaptionOverlay) {
+    init(overlay: CaptionOverlay, defaults: UserDefaults = .standard, store: CompanionStore = CompanionStore()) {
         self.overlay = overlay
+        history = ListeningHistory(defaults: defaults)
+        library = history.books()
+        self.store = store
+        let savedRate = defaults.double(forKey: "playbackRate")
+        playbackRate = Self.rates.contains(savedRate) ? savedRate : 1
+        if let data = defaults.data(forKey: "unassignedCaptionSources"),
+           let records = try? JSONDecoder().decode([ImportedCompanion].self, from: data), let first = records.first {
+            pendingImport = (UUID(), first.source(in: store), Task { records })
+            status = "已导入" + records.map(\.name).joined(separator: "、") + "，请打开对应的 M4B。"
+        }
+        player.defaultRate = Float(playbackRate)
         player.actionAtItemEnd = .pause
         observer = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 30), queue: .main) {
             [weak self] _ in MainActor.assumeIsolated {
-                guard let self, self.seekID == nil else { return }
+                guard let self, self.seekID == nil, self.playWhenReady == nil else { return }
                 self.updatePosition(self.player.currentTime().seconds)
+                if self.playing, Date().timeIntervalSince(self.lastSave) >= 5 { self.savePosition() }
             }
         }
         playbackObservation = player.observe(\.timeControlStatus, options: [.new]) { [weak self] _, _ in
@@ -76,43 +100,102 @@ final class PlayerSession: ObservableObject {
             return
         }
         let suppliedSource = sub.map(CaptionSource.srt) ?? book.map(CaptionSource.epub)
-        if let audio { loadAudio(audio) }
+        let extra = sub == nil ? nil : book.map(CaptionSource.epub)
+        if let audio {
+            showingLibrary = false
+            let key = MediaFileIdentity.bookID(audio)
+            if key != currentBook?.id || player.currentItem?.status == .failed { loadAudio(audio, key: key) }
+            else if suppliedSource == nil { return }
+        }
         guard audioURL != nil else {
-            pendingSource = suppliedSource
-            status = "已选择\(sub?.lastPathComponent ?? book?.lastPathComponent ?? "字幕")，请打开对应的 M4B。"
+            guard let suppliedSource else { return }
+            pendingImport?.task.cancel()
+            let id = UUID(), store = self.store
+            let urls = [sub, book].compactMap { $0 }
+            let task = Task.detached(priority: .userInitiated) { try urls.map(store.importFile) }
+            pendingImport = (id, suppliedSource, task)
+            status = "正在导入字幕来源…"
+            Task {
+                do {
+                    let records = try await task.value
+                    guard pendingImport?.id == id else { return }
+                    if let data = try? JSONEncoder().encode(records) {
+                        history.defaults.set(data, forKey: "unassignedCaptionSources")
+                    }
+                    status = "已导入" + records.map(\.name).joined(separator: "、") + "，请打开对应的 M4B。"
+                } catch {
+                    guard pendingImport?.id == id else { return }
+                    pendingImport = nil
+                    status = "字幕导入失败"
+                    errorMessage = error.localizedDescription
+                }
+            }
             return
         }
-        let choice = suppliedSource ?? pendingSource ?? .speech
-        pendingSource = nil
-        select(choice)
+        let pending = pendingImport
+        pendingImport = nil
+        if pending != nil { history.defaults.removeObject(forKey: "unassignedCaptionSources") }
+        let choice = suppliedSource ?? pending?.choice ?? currentBook?.companion?.source(in: store) ?? .speech
+        select(choice, additional: extra, preload: suppliedSource == nil ? pending?.task : nil)
     }
 
-    private func loadAudio(_ url: URL) {
+    func resume(_ book: LibraryBook) {
+        guard let url = book.file.url, MediaFileIdentity.bookID(url) == book.id else {
+            errorMessage = "找不到《" + book.title + "》的 M4B，请重新打开原文件。"
+            return
+        }
+        let sameBook = currentBook?.id == book.id
+        open([url])
+        if sameBook { setPlaying(true) }
+    }
+
+    func useImported(_ companion: ImportedCompanion) { select(companion.source(in: store)) }
+
+    private func loadAudio(_ url: URL, key: String) {
+        savePosition()
         player.pause()
         itemObservations.removeAll()
         if let endedObserver { NotificationCenter.default.removeObserver(endedObserver) }
         seekID = nil
         audioURL = url; title = url.deletingPathExtension().lastPathComponent
-        duration = 0; position = 0
+        var entry = library.first { $0.id == key } ?? LibraryBook(id: key, file: FileReference(url), title: title)
+        entry.file = FileReference(url)
+        library = [entry] + library.filter { $0.id != key }
+        history.save(entry, opened: true)
+        title = entry.title
+        artwork = nil
+        duration = 0
+        position = entry.seconds
+        playWhenReady = true
         let asset = AVURLAsset(url: url)
         let item = AVPlayerItem(asset: asset)
+        item.audioTimePitchAlgorithm = .timeDomain
         player.replaceCurrentItem(with: item)
         itemObservations.append(item.observe(\.status, options: [.initial, .new]) { [weak self] observed, _ in
             Task { @MainActor in
                 guard let self, observed === self.player.currentItem else { return }
                 if observed.status == .failed {
                     self.errorMessage = observed.error?.localizedDescription ?? "无法播放这份有声书。"
-                    self.playing = false
+                    self.playWhenReady = nil
+                    self.refreshPlaybackState()
                 }
                 let seconds = observed.duration.seconds
                 if seconds.isFinite { self.duration = seconds }
+                if observed.status == .readyToPlay, let start = self.playWhenReady {
+                    self.playWhenReady = nil
+                    if self.position > 0 { self.seek(self.position) }
+                    if start { self.player.play() }
+                    self.refreshPlaybackState()
+                }
                 self.syncNowPlaying()
             }
         })
         endedObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime,
             object: item, queue: .main) { [weak self] _ in Task { @MainActor in
                 guard let self, self.player.currentItem === item else { return }
-                self.playing = false; self.updatePosition(self.duration); self.syncNowPlaying()
+                self.refreshPlaybackState()
+                self.updatePosition(self.duration)
+                self.savePosition()
             }
         }
         Task {
@@ -125,13 +208,23 @@ final class PlayerSession: ObservableObject {
             guard self.player.currentItem === item else { return }
             if let seconds, seconds.isFinite { self.duration = seconds }
             if let name, !name.isEmpty { self.title = name }
+            let cover = await BookArtwork.thumbnail(for: asset, metadata: metadata ?? [])
+            guard self.player.currentItem === item else { return }
+            self.library[0].coverFile = cover
+            if let cover, let image = NSImage(contentsOf: cover) {
+                self.artwork = MPMediaItemArtwork(boundsSize: image.size) { size in
+                    guard size.width > 0, size.height > 0, let resized = image.copy() as? NSImage else { return image }
+                    resized.size = size
+                    return resized
+                }
+            }
+            self.savePosition()
             self.syncNowPlaying()
         }
-        player.play()
         refreshPlaybackState()
     }
 
-    func select(_ choice: CaptionSource) {
+    func select(_ choice: CaptionSource, additional: CaptionSource? = nil, preload: Task<[ImportedCompanion], Error>? = nil) {
         guard let audioURL else { return }
         generation?.cancel()
         let predecessor = lastSpeechJob
@@ -149,26 +242,47 @@ final class PlayerSession: ObservableObject {
             if choice.usesTranscription { await predecessor?.value }
             guard let self, !Task.isCancelled, self.generationID == id else { return }
             do {
-                switch choice {
+                let imported: ImportedCompanion?
+                if let preload {
+                    let records = try await preload.value
+                    try Task.checkCancellation()
+                    for record in records { self.attach(record) }
+                    imported = records.first
+                } else {
+                    if let additional { _ = try await self.prepare(additional, id: id) }
+                    imported = try await self.prepare(choice, id: id)
+                }
+                try Task.checkCancellation()
+                let ready = imported?.source(in: self.store) ?? .speech
+                self.source = ready
+                self.library[0].activeSource = imported?.kind
+                self.library[0].captionsComplete = false
+                self.savePosition()
+                switch ready {
                 case .srt(let url):
-                    let cues = try await Task.detached(priority: .userInitiated) { try SRT.load(url) }.value
+                    let cues = try await Task.detached(priority: .userInitiated) {
+                        try JSONDecoder().decode([SubtitleCue].self, from: Data(contentsOf: url))
+                    }.value
                     try Task.checkCancellation()
                     self.timeline = CueTimeline(cues)
-                    self.status = url.lastPathComponent
+                    self.status = "已导入 " + (imported?.name ?? "SRT")
                 case .speech, .epub:
                     let book: URL?
-                    if case .epub(let url) = choice { book = url } else { book = nil }
-                    try await CaptionGeneration().run(audio: audioURL, book: book, onUpdate: { [weak self] batch, through in
+                    if case .epub(let url) = ready { book = url } else { book = nil }
+                    try await CaptionGeneration().run(audio: audioURL, book: book, preparedBook: true, onUpdate: { [weak self] batch, through in
                         await self?.add(batch, through: through, id: id)
                     }, onStatus: { [weak self] message in
                         await self?.setStatus(message, id: id)
                     })
                     try Task.checkCancellation()
-                    self.status = self.cueCount == 0 ? "未识别到日语朗读" : "全书字幕已就绪"
+                    let result = self.cueCount == 0 ? "未识别到日语朗读" : "全书字幕已就绪"
+                    self.status = book == nil ? result : "EPUB 已导入 · " + result
                 }
                 guard self.generationID == id else { return }
                 self.cueCount = self.timeline.cues.count
                 self.generating = false
+                self.library[0].captionsComplete = true
+                self.savePosition()
                 self.updateCaption()
                 self.syncNowPlaying()
             } catch {
@@ -182,6 +296,30 @@ final class PlayerSession: ObservableObject {
         if choice.usesTranscription { lastSpeechJob = generation }
     }
 
+    private func prepare(_ choice: CaptionSource, id: UUID) async throws -> ImportedCompanion? {
+        let url: URL
+        switch choice {
+        case .speech: return nil
+        case .srt(let file), .epub(let file): url = file
+        }
+        if let stored = [currentBook?.srt, currentBook?.epub].compactMap({ $0 })
+            .first(where: { $0.source(in: store) == choice }) { return stored }
+        let store = self.store
+        let imported = try await Task.detached(priority: .userInitiated) { try store.importFile(url) }.value
+        try Task.checkCancellation()
+        guard generationID == id else { throw CancellationError() }
+        attach(imported)
+        return imported
+    }
+
+    private func attach(_ imported: ImportedCompanion) {
+        switch imported.kind {
+        case .srt: library[0].srt = imported
+        case .epub: library[0].epub = imported
+        }
+        history.save(library[0])
+    }
+
     private func add(_ batch: [SubtitleCue], through: Double, id: UUID) {
         guard id == generationID else { return }
         let wasEmpty = timeline.cues.isEmpty
@@ -193,31 +331,60 @@ final class PlayerSession: ObservableObject {
     }
 
     private func setStatus(_ value: String, id: UUID) {
-        if generationID == id { status = value }
+        if generationID == id { status = source.usesTranscription && currentBook?.activeSource == .epub ? "EPUB 已导入 · " + value : value }
     }
 
     func setPlaying(_ active: Bool) {
         guard audioURL != nil, player.currentItem?.status != .failed else { return }
-        if active {
+        if playWhenReady != nil {
+            playWhenReady = active
+        } else if active {
             if duration > 0 && position >= duration - 0.05 { seek(0) }
             player.play()
         } else { player.pause() }
         refreshPlaybackState()
+        if !active { savePosition() }
+    }
+
+    @discardableResult func setRate(_ value: Double) -> Bool {
+        guard Self.rates.contains(value) else { return false }
+        playbackRate = value
+        history.defaults.set(value, forKey: "playbackRate")
+        player.defaultRate = Float(value)
+        if playWhenReady == nil, playing { player.rate = Float(value) }
+        syncNowPlaying()
+        return true
+    }
+
+    private func savePosition() {
+        guard var entry = currentBook else { return }
+        entry.seconds = position
+        entry.title = title
+        if duration > 0 { entry.duration = duration }
+        entry.cueCount = cueCount
+        library[0] = entry
+        history.save(entry)
+        lastSave = Date()
     }
 
     private func refreshPlaybackState() {
         // A pending play request can still be paused while AVPlayer buffers.
-        playing = player.timeControlStatus != .paused && player.currentItem?.status != .failed
-        if seekID == nil { updatePosition(player.currentTime().seconds) }
+        playing = playWhenReady ?? (player.timeControlStatus != .paused && player.currentItem?.status != .failed)
+        overlay.setPlayback(loaded: audioURL != nil, playing: playing)
+        if playWhenReady == nil, seekID == nil, player.currentItem?.status == .readyToPlay {
+            updatePosition(player.currentTime().seconds)
+        }
         syncNowPlaying()
     }
 
     func seek(_ seconds: Double) {
         guard audioURL != nil, seconds.isFinite else { return }
         let target = max(0, duration > 0 ? min(duration, seconds) : seconds)
+        updatePosition(target)
+        savePosition()
+        if playWhenReady != nil { return }
         let id = UUID()
         seekID = id
-        updatePosition(target)
         syncNowPlaying()
         player.seek(to: CMTime(seconds: target, preferredTimescale: 60000), toleranceBefore: .zero, toleranceAfter: .zero) {
             [weak self] finished in Task { @MainActor in
@@ -271,6 +438,11 @@ final class PlayerSession: ObservableObject {
         bind(c.togglePlayPauseCommand) { session, _ in session.setPlaying(!session.playing); return true }
         bind(c.previousTrackCommand) { session, _ in session.jump(forward: false) }
         bind(c.nextTrackCommand) { session, _ in session.jump(forward: true) }
+        c.changePlaybackRateCommand.supportedPlaybackRates = Self.rates.map { NSNumber(value: $0) }
+        bind(c.changePlaybackRateCommand) { session, event in
+            guard let event = event as? MPChangePlaybackRateCommandEvent else { return false }
+            return session.setRate(Double(event.playbackRate))
+        }
         bind(c.changePlaybackPositionCommand) { session, event in
             guard let event = event as? MPChangePlaybackPositionCommandEvent else { return false }
             session.seek(event.positionTime); return true
@@ -282,19 +454,24 @@ final class PlayerSession: ObservableObject {
     private func syncNowPlaying() {
         guard audioURL != nil else { return }
         let center = MPNowPlayingInfoCenter.default()
-        center.nowPlayingInfo = [
+        var info: [String: Any] = [
             MPMediaItemPropertyTitle: title,
             MPMediaItemPropertyPlaybackDuration: duration,
             MPNowPlayingInfoPropertyElapsedPlaybackTime: position,
+            MPNowPlayingInfoPropertyDefaultPlaybackRate: playbackRate,
             MPNowPlayingInfoPropertyPlaybackRate: player.timeControlStatus == .playing ? Double(player.rate) : 0.0,
             MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue
         ]
+        info[MPMediaItemPropertyArtwork] = artwork
+        center.nowPlayingInfo = info
         MPRemoteCommandCenter.shared().nextTrackCommand.isEnabled = cueCount > 0
         MPRemoteCommandCenter.shared().previousTrackCommand.isEnabled = cueCount > 0
         center.playbackState = player.timeControlStatus == .playing ? .playing : .paused
     }
 
     func stop() {
+        savePosition()
+        pendingImport?.task.cancel()
         generation?.cancel()
         playbackObservation = nil
         player.pause()

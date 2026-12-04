@@ -71,6 +71,24 @@ public struct BookMatcher {
     private var hasMatch = false
     private var pending: [Speech] = []
 
+    struct Checkpoint: Codable {
+        let nextSentence: Int
+        let hasMatch: Bool
+        let pending: [SubtitleCue]
+    }
+
+    var checkpoint: Checkpoint {
+        Checkpoint(nextSentence: nextSentence, hasMatch: hasMatch, pending: pending.map(\.cue))
+    }
+
+    mutating func restore(_ state: Checkpoint) -> Bool {
+        guard (0...book.count).contains(state.nextSentence) else { return false }
+        nextSentence = state.nextSentence
+        hasMatch = state.hasMatch
+        pending = state.pending.map(Speech.init)
+        return true
+    }
+
     public init(sentences: [String]) {
         book = sentences.compactMap {
             let letters = Self.normalize($0)

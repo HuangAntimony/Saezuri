@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="64 106 384 264" width="20" height="14">
+  <title>Saezuri</title>
+  <!-- The eye and wing are open so they take on the menu bar's background. -->
+  <path fill="black" fill-rule="evenodd" d="
+    M80 282 Q128 296 162 268 C187 247 197 211 215 180 C232 151 261 136 292 141
+    C325 145 350 169 355 199 L390 212 L357 226 C355 280 320 322 266 339
+    C214 355 163 338 128 312 Z
+    M144 283 C181 246 232 236 275 251 C264 285 232 308 195 309 C175 309 158 299 144 283Z
+    M328 183 A14 14 0 1 1 300 183 A14 14 0 1 1 328 183 Z"/>
+  <g fill="none" stroke="black" stroke-width="17" stroke-linecap="round">
+    <path d="M379 172 Q394 162 396 146"/>
+    <path d="M404 184 Q428 167 432 138"/>
+  </g>
+</svg>

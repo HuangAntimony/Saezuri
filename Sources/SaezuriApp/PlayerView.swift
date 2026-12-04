@@ -27,18 +27,40 @@ struct PlayerView: View {
     @ViewState private var adjusting = false
     @ViewState private var scrub = 0.0
     @ViewState private var showAppearance = false
+    private var browsing: Bool { session.showingLibrary || session.audioURL == nil }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
             HStack(spacing: 8) {
-                Image(systemName: "waveform").foregroundStyle(.tint)
-                Text("Saezuri").font(.headline)
+                Image(nsImage: BluebirdIcon.template).renderingMode(.template).foregroundStyle(.tint)
+                Text(browsing && !session.library.isEmpty ? "书库" : "Saezuri").font(.headline)
                 Spacer()
-                Button { OpenMedia.choose(["m4b","srt","epub"], for: session, allowsMultiple: true) } label: {
-                    Label("打开文件", systemImage: "folder")
-                }.keyboardShortcut("o")
+                if session.audioURL != nil {
+                    Button {
+                        session.showingLibrary.toggle()
+                    } label: {
+                        Label(browsing ? "返回播放" : "书库", systemImage: browsing ? "play.circle" : "books.vertical")
+                    }
+                }
+                if !browsing {
+                    Picker("播放倍速", selection: Binding(get: { session.playbackRate }, set: { _ = session.setRate($0) })) {
+                        ForEach(PlayerSession.rates, id: \.self) { rate in
+                            Text(PlayerSession.rateLabel(rate)).tag(rate)
+                        }
+                    }.fixedSize()
+                }
+                if !session.library.isEmpty {
+                    Button { OpenMedia.choose(["m4b","srt","epub"], for: session, allowsMultiple: true) } label: {
+                        Label("打开文件", systemImage: "folder")
+                    }
+                }
             }
-            if session.audioURL == nil {
+            if browsing && !session.library.isEmpty {
+                LibraryView(books: session.library, resume: session.resume)
+                if session.audioURL == nil, !session.status.isEmpty {
+                    Text(session.status).font(.caption).foregroundStyle(.secondary)
+                }
+            } else if session.audioURL == nil {
                 VStack(spacing: 14) {
                     Image(systemName: "book.pages").font(.system(size: 36, weight: .light)).foregroundStyle(.secondary)
                     Text("打开 M4B 有声书").font(.title2.weight(.medium))
@@ -83,8 +105,15 @@ struct PlayerView: View {
                 HStack(spacing: 10) {
                     Menu {
                         Button("使用日语转录") { session.select(.speech) }
-                        Button("打开 SRT…") { OpenMedia.choose(["srt"], for: session) }
-                        Button("匹配 EPUB…") { OpenMedia.choose(["epub"], for: session) }
+                        if let srt = session.currentBook?.srt {
+                            Button("使用已导入的 SRT") { session.useImported(srt) }
+                        }
+                        if let epub = session.currentBook?.epub {
+                            Button("使用已导入的 EPUB") { session.useImported(epub) }
+                        }
+                        Divider()
+                        Button("导入 SRT…") { OpenMedia.choose(["srt"], for: session) }
+                        Button("导入 EPUB…") { OpenMedia.choose(["epub"], for: session) }
                     } label: { Label("字幕来源", systemImage: "captions.bubble") }
                     .fixedSize()
                     Button { overlay.toggle() } label: {
@@ -142,6 +171,8 @@ private struct AppearanceView: View {
 
     var body: some View {
         Form {
+            Toggle("锁定字幕窗口", isOn: $overlay.locked)
+            Toggle("暂停时隐藏字幕", isOn: $overlay.hideWhenPaused)
             Picker("排版", selection: binding(\.vertical)) {
                 Text("横排").tag(false)
                 Text("竖排").tag(true)
@@ -163,7 +194,7 @@ private struct AppearanceView: View {
                     overlay.style = style
                 }
             }), supportsOpacity: false)
-            Slider(value: binding(\.lineFraction), in: 0.15...1) { Text(overlay.style.vertical ? "每列高度" : "每行宽度") }
+            Slider(value: binding(\.lineFraction), in: 0.01...1) { Text(overlay.style.vertical ? "每列高度" : "每行宽度") }
             Slider(value: binding(\.horizontalPosition), in: 0...1) { Text("左右位置") }
             Slider(value: binding(\.verticalPosition), in: 0...1) { Text("上下位置") }
             HStack {

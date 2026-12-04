@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Saezuri — Bluebird">
+  <title>Saezuri — Bluebird</title>
+  <rect width="512" height="512" fill="#3866CA"/>
+  <g id="bird">
+  <path fill="#FAF8F2" d="M80 282 Q128 296 162 268 C187 247 197 211 215 180 C232 151 261 136 292 141 C325 145 350 169 355 199 L382 211 L357 226 C355 280 320 322 266 339 C214 355 163 338 128 312 Z"/>
+  <path fill="#B5CDFB" d="M144 283 C181 246 232 236 275 251 C264 285 232 308 195 309 C175 309 158 299 144 283Z"/>
+  <path fill="#FFD17D" d="M353 198 L390 212 L358 226 Q353 212 353 198Z"/>
+  <circle cx="314" cy="183" r="9.5" fill="#253F82"/>
+  <g fill="none" stroke="#E4EDFF" stroke-width="12" stroke-linecap="round">
+    <path d="M379 172 Q394 162 396 146"/>
+    <path d="M404 184 Q428 167 432 138"/>
+  </g>
+  </g>
+</svg>

@@ -7,8 +7,10 @@ let package = Package(
     products: [.executable(name: "Saezuri", targets: ["SaezuriApp"])],
     targets: [
         .target(name: "SaezuriCore"),
-        .executableTarget(name: "SaezuriApp", dependencies: ["SaezuriCore"]),
-        .testTarget(name: "SaezuriCoreTests", dependencies: ["SaezuriCore"])
+        .executableTarget(name: "SaezuriApp", dependencies: ["SaezuriCore"],
+                          resources: [.copy("Resources/StatusBirdTemplate.svg")]),
+        .testTarget(name: "SaezuriCoreTests", dependencies: ["SaezuriCore"]),
+        .testTarget(name: "SaezuriAppTests", dependencies: ["SaezuriApp", "SaezuriCore"])
     ],
     swiftLanguageModes: [.v5]
 )
