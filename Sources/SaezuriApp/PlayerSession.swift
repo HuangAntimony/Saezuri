@@ -301,7 +301,8 @@ final class PlayerSession: ObservableObject {
                         await self?.setStatus(message, id: id)
                     })
                     try Task.checkCancellation()
-                    let result = self.cueCount == 0 ? "未识别到日语朗读" : "全书字幕已就绪"
+                    let emptyResult = book == nil ? "未识别到日语朗读" : "没有匹配到 EPUB 原文"
+                    let result = self.cueCount == 0 ? emptyResult : "全书字幕已就绪"
                     self.status = book == nil ? result : "EPUB 已导入 · " + result
                 }
                 guard self.generationID == id else { return }

@@ -78,7 +78,7 @@ public struct BookMatcher {
         var boundaries = [0]
         for (index, fragment) in pending.enumerated() {
             speech += fragment.letters.map { l in
-                SpokenLetter(value: l.value, cue: index, raw: l.raw, start: l.start, end: l.end,
+                SpokenLetter(value: l.value, cue: index, start: l.start, end: l.end,
                              observed: l.observed, hasToken: l.hasToken)
             }
             boundaries.append(speech.count)
@@ -113,40 +113,16 @@ public struct BookMatcher {
             }
         }
         let end = boundaries[count]
-        var position = 0
-        var batch: [SubtitleCue] = []
-        for (piece, span) in spans where span.speechRange.upperBound <= end {
-            // Empty ranges represent a short book-only passage timed between its neighbours.
-            guard span.speechRange.lowerBound >= position else { continue }
-            batch += fallback(position..<span.speechRange.lowerBound, boundaries: boundaries, limit: count)
-            batch.append(span.cue)
-            position = span.speechRange.upperBound
-            nextPiece = piece + 1
+        let accepted = spans.prefix { $0.span.speechRange.upperBound <= end }
+        if let last = accepted.last { nextPiece = last.piece + 1 }
+        for cue in accepted.map(\.span.cue).sorted(by: { $0.start < $1.start }) {
+            publish(cue, into: &output)
         }
-        batch += fallback(position..<end, boundaries: boundaries, limit: count)
-        // Nonlexical utterances do not participate in the character diff.
-        for fragment in pending.prefix(count) where fragment.letters.isEmpty { batch.append(fragment.cue) }
-        batch.sort { $0.start < $1.start }
-        for cue in batch { publish(cue, into: &output) }
         pending.removeFirst(count)
         pendingCount -= end
     }
 
-    private func fallback(_ range: Range<Int>, boundaries: [Int], limit: Int) -> [SubtitleCue] {
-        guard !range.isEmpty else { return [] }
-        var result: [SubtitleCue] = []
-        for i in 0..<limit {
-            let lo = max(boundaries[i], range.lowerBound), hi = min(boundaries[i + 1], range.upperBound)
-            if lo < hi, let cue = pending[i].slice((lo - boundaries[i])..<(hi - boundaries[i])) {
-                result.append(cue)
-            }
-        }
-        return result
-    }
-
     private mutating func publish(_ cue: SubtitleCue, into output: inout [SubtitleCue]) {
-        // A fallback can contain part of a longer Speech token. Bound the displayed
-        // fragment to its cue; the transcript cache retains the original token range.
         var current = Self.clipped(cue, start: cue.start, end: cue.end)
         if let previous = held {
             // Adjacent book segments can share a single timed recognizer token.
@@ -282,13 +258,11 @@ public struct BookMatcher {
 
 private struct SpeechFragment {
     let cue: SubtitleCue
-    let raw: [Character]
     let letters: [SpokenLetter]
 
     init(_ cue: SubtitleCue) {
         self.cue = cue
         let raw = Array(cue.text)
-        self.raw = raw
         let runs = cue.timings ?? []
         let hasMeasuredTime = runs.contains { !$0.isEstimated && $0.end > $0.start }
         var letters: [SpokenLetter] = []
@@ -308,35 +282,10 @@ private struct SpeechFragment {
             let end = clock?.end ?? (cue.start + duration * Double(next) / Double(raw.count))
             let observed = clock.map { !$0.isEstimated && $0.end > $0.start } ?? false
             for value in units[i] {
-                letters.append(SpokenLetter(value: value, cue: 0, raw: i, start: start, end: end,
+                letters.append(SpokenLetter(value: value, cue: 0, start: start, end: end,
                                             observed: observed, hasToken: timing != nil))
             }
         }
         self.letters = letters
-    }
-
-    func slice(_ range: Range<Int>) -> SubtitleCue? {
-        if range == letters.indices { return cue }
-        func boundary(_ index: Int) -> Int {
-            guard index < letters.count else { return raw.count }
-            if index == 0 { return 0 }
-            var at = letters[index].raw
-            while at > 0 && "「『（【〈《“‘".contains(raw[at-1]) { at -= 1 }
-            return at
-        }
-        let lo = boundary(range.lowerBound), hi = boundary(range.upperBound)
-        guard lo < hi else { return nil } // Several normalized letters may share one printed grapheme.
-        let start = lo == 0 ? cue.start : letters[range.lowerBound].start
-        var end = hi == raw.count ? cue.end : letters[range.upperBound].start
-        if end <= start { end = letters[range.upperBound - 1].end }
-        guard end > start else { return nil }
-        var offset = 0
-        let runs = cue.timings?.compactMap { run -> SpeechTiming? in
-            let text = Array(run.text)
-            defer { offset += text.count }
-            let left = max(lo - offset, 0), right = min(hi - offset, text.count)
-            return left < right ? run.fragment(String(text[left..<right])) : nil
-        }
-        return SubtitleCue(start: start, end: end, text: String(raw[lo..<hi]), timings: runs)
     }
 }

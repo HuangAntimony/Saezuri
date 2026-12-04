@@ -57,6 +57,11 @@ struct GenerationCacheTests {
         let changed = Capture()
         try await CaptionGeneration(storage: dir).run(audio: renamedAudio, book: book, preparedBook: true,
             onUpdate: { batch, _ in await changed.append(batch) }, onStatus: { await changed.status($0) })
-        #expect(await changed.cues == speech)
+        #expect(await changed.cues.isEmpty)
+
+        let speechOnly = Capture()
+        try await CaptionGeneration(storage: dir).run(audio: renamedAudio, book: nil,
+            onUpdate: { batch, _ in await speechOnly.append(batch) }, onStatus: { _ in })
+        #expect(await speechOnly.cues == speech)
     }
 }

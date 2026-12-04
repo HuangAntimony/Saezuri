@@ -8,7 +8,6 @@ struct CharacterHit {
 struct SpokenLetter {
     let value: UInt32
     let cue: Int
-    let raw: Int
     let start: Double
     let end: Double
     let observed: Bool
@@ -107,6 +106,7 @@ struct AlignedBookText {
             guard range.count <= 8, let left = validHit(piece.start - 1), let right = validHit(piece.end),
                   left.speech < right.speech else { return nil }
             let before = spoken[left.speech], after = spoken[right.speech]
+            // Hoshi measures this gap on the two adjacent tokens, before adding display padding.
             let gap = after.start - before.end
             guard gap > 0, gap <= 2.5 else { return nil }
             let start = max(previousEnd ?? 0, before.end + (before.observed ? 0.3 : 0))

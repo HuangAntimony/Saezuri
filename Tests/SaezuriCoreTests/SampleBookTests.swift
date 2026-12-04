@@ -27,7 +27,7 @@ struct SampleBookTests {
         #expect(timed.active(at: 15_489) == timed.cues[4736])
         #expect(timed.active(at: 30_971) == timed.cues.last)
 
-        var endingToken: SpeechTiming?
+        var speechNearQuote: [SpeechTiming] = []
         for source: URL? in [nil, epub] {
             let output = GenerationOutput()
             try await CaptionGeneration().run(audio: audio, book: source, onUpdate: { cues, through in
@@ -41,27 +41,34 @@ struct SampleBookTests {
             #expect(zip(cues, cues.dropFirst()).allSatisfy { $0.start < $1.start })
             #expect(cues.allSatisfy { $0.end > $0.start && !$0.text.isEmpty })
             if source != nil {
+                let book = try EPUBReader.sentences(from: epub)
+                let original = book.joined(separator: "\n")
+                var cursor = original.startIndex
+                for cue in cues {
+                    let match = try #require(original.range(of: cue.text, options: .literal,
+                                                           range: cursor..<original.endIndex))
+                    cursor = match.upperBound
+                }
                 #expect(zip(cues, cues.dropFirst()).allSatisfy { $0.end <= $1.start })
                 let timedTextIsComplete = cues.allSatisfy { cue in
                     guard let runs = cue.timings, runs.map(\.text).joined() == cue.text else { return false }
                     return runs.allSatisfy { cue.start <= $0.start && $0.start <= $0.end && $0.end <= cue.end }
                 }
                 #expect(timedTextIsComplete)
-                try checkReportedBoundary(cues, book: EPUBReader.sentences(from: epub),
-                                          reference: timed, endingToken: #require(endingToken))
+                try checkReportedBoundary(cues, book: book,
+                                          reference: timed, speechNearQuote: speechNearQuote)
                 checkFullBookCoverage(cues, reference: timed.cues)
             } else {
                 let spoken = try #require(timed.active(at: 7_840.623))
-                endingToken = cues.lazy.filter { $0.start < spoken.end && spoken.start < $0.end }
-                    .flatMap { $0.timings ?? [] }.last {
-                        !$0.isEstimated && $0.text.contains("た") && $0.start >= spoken.start && $0.end <= spoken.end
-                    }
+                speechNearQuote = cues.filter { $0.start < spoken.end && spoken.start - 5 < $0.end }
+                    .flatMap { $0.timings ?? [] }
+                    .filter { !$0.isEstimated && $0.start > spoken.start - 5 && $0.end <= spoken.end }
             }
         }
     }
 
     private func checkReportedBoundary(_ cues: [SubtitleCue], book: [String], reference: CueTimeline,
-                                       endingToken: SpeechTiming) throws {
+                                       speechNearQuote: [SpeechTiming]) throws {
         let reportedTime = 7_840.623
         let spoken = try #require(reference.active(at: reportedTime))
         let following = try #require(reference.next(at: reportedTime))
@@ -71,9 +78,19 @@ struct SampleBookTests {
         try #require(bookIndex > 0)
         let timeline = CueTimeline(cues)
         let current = try #require(timeline.active(at: reportedTime))
-        #expect(current.text.hasSuffix("鳴きました。"))
+        #expect(current.text == "と鳴きました。")
+        // An OS model that actually recognizes the cat may legitimately time its quote.
+        if let (left, right) = zip(speechNearQuote, speechNearQuote.dropFirst()).first(where: {
+            $0.0.text.hasSuffix("て") && $0.1.text.hasPrefix("と") && $0.1.start - $0.0.end > 2.5
+        }) {
+            let beforeGap = try #require(timeline.active(at: (left.start + left.end) / 2))
+            #expect(beforeGap.text.hasSuffix("手を舐めて"))
+            #expect(timeline.next(at: beforeGap.start) == current)
+            #expect(timeline.active(at: (left.end + right.start) / 2) == nil)
+        }
         #expect(book[bookIndex - 1].contains(current.text))
         let kana = try #require(current.timings?.last { $0.text == "た" })
+        let endingToken = try #require(speechNearQuote.last { $0.text.contains("た") && $0.start >= spoken.start })
         #expect(!kana.isEstimated && kana.start == endingToken.start && kana.end == endingToken.end)
         let next = try #require(timeline.next(at: reportedTime))
         #expect(next.text.hasPrefix("上目づかい"))

@@ -25,7 +25,7 @@ private struct CaptionFiles {
         let audioVersion = try MediaFileIdentity.version(audio)
         transcript = folder.appendingPathComponent("ja-tokens-1-" + audioVersion + ".json")
         alignment = try book.map {
-            let key = try MediaFileIdentity.digest("ja-tokens-1|epub-characters-2|" + audioVersion + "|" + MediaFileIdentity.contentDigest($0))
+            let key = try MediaFileIdentity.digest("ja-tokens-1|epub-original-text-3|" + audioVersion + "|" + MediaFileIdentity.contentDigest($0))
             return folder.appendingPathComponent("alignment-" + key + ".json")
         }
     }
