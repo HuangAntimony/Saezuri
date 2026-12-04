@@ -7,6 +7,14 @@ import SwiftUI
 enum CaptionSource: Equatable {
     case speech, srt(URL), epub(URL)
 
+    var kind: ImportedCompanion.Kind? {
+        switch self {
+        case .speech: return nil
+        case .srt: return .srt
+        case .epub: return .epub
+        }
+    }
+
     var usesTranscription: Bool {
         if case .srt = self { return false }
         return true
@@ -21,6 +29,10 @@ enum CaptionSource: Equatable {
     }
 }
 
+enum PlayerPage {
+    case library, book, settings
+}
+
 @MainActor
 final class PlayerSession: ObservableObject {
     static let rates = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3.0]
@@ -33,13 +45,27 @@ final class PlayerSession: ObservableObject {
     @Published private(set) var playing = false
     @Published private(set) var source: CaptionSource = .speech
     @Published private(set) var caption: SubtitleCue?
+    private(set) var activeCueIndex: Int?
+    var cues: [SubtitleCue] { timeline.cues }
+    var readingIndex: Int? { activeCueIndex ?? timeline.nearestPrecedingIndex(at: position) }
     @Published private(set) var cueCount = 0
     @Published private(set) var processed = 0.0
     @Published private(set) var status = ""
     @Published private(set) var generating = false
     @Published var errorMessage: String?
     @Published private(set) var library: [LibraryBook]
-    @Published var showingLibrary = false
+    @Published private(set) var page: PlayerPage = .library
+    private var returnPage: PlayerPage = .library
+    var playerExpanded: Bool { page == .book || (page == .settings && returnPage == .book) }
+
+    func showLibrary() { page = .library }
+    func showBook() { page = audioURL == nil ? .library : .book }
+    func showSettings() {
+        guard page != .settings else { return }
+        returnPage = page
+        page = .settings
+    }
+    func leaveSettings() { page = returnPage }
 
     let player = AVPlayer()
     let overlay: CaptionOverlay
@@ -58,7 +84,7 @@ final class PlayerSession: ObservableObject {
     private var generation: Task<Void, Never>?
     private var lastSpeechJob: Task<Void, Never>?
     private var pendingImport: (id: UUID, choice: CaptionSource, task: Task<[ImportedCompanion], Error>)?
-    private var generationID = UUID()
+    private(set) var generationID = UUID()
     private var seekID: UUID?
     private var remoteTargets: [(MPRemoteCommand, Any)] = []
 
@@ -102,7 +128,6 @@ final class PlayerSession: ObservableObject {
         let suppliedSource = sub.map(CaptionSource.srt) ?? book.map(CaptionSource.epub)
         let extra = sub == nil ? nil : book.map(CaptionSource.epub)
         if let audio {
-            showingLibrary = false
             let key = MediaFileIdentity.bookID(audio)
             if key != currentBook?.id || player.currentItem?.status == .failed { loadAudio(audio, key: key) }
             else if suppliedSource == nil { return }
@@ -413,7 +438,8 @@ final class PlayerSession: ObservableObject {
     }
 
     private func updateCaption() {
-        let current = timeline.active(at: position)
+        activeCueIndex = timeline.activeIndex(at: position)
+        let current = activeCueIndex.map { timeline.cues[$0] }
         if current != caption {
             caption = current
             overlay.setCaption(current?.text ?? "")

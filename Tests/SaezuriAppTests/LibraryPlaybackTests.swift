@@ -47,6 +47,9 @@ struct LibraryPlaybackTests {
             return drop.receive(board)
         }
         #expect(!send([tmp.appendingPathComponent("unrelated.pdf")]))
+        #expect(session.page == .library)
+        session.showBook()
+        #expect(!session.playerExpanded && session.audioURL == nil)
         #expect(send([srt]))
         try await wait("独立导入 SRT") { session.status.hasPrefix("已导入") }
         try fm.removeItem(at: srt)
@@ -55,6 +58,9 @@ struct LibraryPlaybackTests {
             session.cueCount == 9473 && session.currentBook?.coverFile != nil && session.duration > 30000
         }
         session.setPlaying(false)
+        #expect(session.page == .library && !session.playerExpanded)
+        session.showBook()
+        #expect(session.playerExpanded && !session.playing)
         session.seek(15)
         try await wait("定位") { abs(session.player.currentTime().seconds - 15) < 0.05 && session.caption != nil }
         let originalCue = session.caption
@@ -68,6 +74,24 @@ struct LibraryPlaybackTests {
         #expect(panel.isVisible && panel.ignoresMouseEvents)
         let menu = try #require(status.item.menu)
         status.menuNeedsUpdate(menu)
+        menu.performActionForItem(at: menu.indexOfItem(withTitle: "打开书库"))
+        #expect(session.page == .library && !session.playing && abs(session.position - 15) < 0.1)
+        menu.performActionForItem(at: menu.indexOfItem(withTitle: "设置…"))
+        #expect(session.page == .settings && !session.playing)
+        session.showSettings()
+        session.leaveSettings()
+        #expect(session.page == .library)
+        session.showSettings()
+        menu.performActionForItem(at: menu.indexOfItem(withTitle: session.title))
+        #expect(session.page == .book && !session.playing)
+        session.showSettings()
+        #expect(session.playerExpanded)
+        session.leaveSettings()
+        #expect(session.page == .book && !session.playing)
+        session.showLibrary()
+        session.resume(try #require(session.currentBook))
+        try await wait("在书库点选暂停中的书目继续播放") { session.page == .library && session.playing }
+        session.setPlaying(false)
         menu.performActionForItem(at: menu.indexOfItem(withTitle: "锁定字幕窗口"))
         #expect(!overlay.locked && !panel.ignoresMouseEvents)
         let view = try #require(panel.contentView as? CaptionCanvas)
@@ -76,12 +100,18 @@ struct LibraryPlaybackTests {
         #expect(abs(panel.frame.minX - original.minX - 29) < 2)
         #expect(abs(panel.frame.minY - original.minY - 26) < 2)
         let moved = panel.frame
+        try await checkResizeTargets(panel, view: view)
+        // Begin 4 pt outside the visible right border.
         try drag(view, from: CGPoint(x: moved.width - 2, y: moved.height/2), dx: -58, dy: 0)
         #expect(abs(panel.frame.width - moved.width + 58) < 2)
         #expect(abs(panel.frame.minX - moved.minX) < 2)
         let resized = panel.frame
         overlay.locked = true
         #expect(panel.ignoresMouseEvents && panel.frame == resized)
+        #expect(view.hoveredEdge == nil)
+        try await wait("锁定后外缘点击穿透") {
+            NSWindow.windowNumber(at: CGPoint(x: resized.maxX - 2, y: resized.midY), belowWindowWithWindowNumber: 0) != panel.windowNumber
+        }
         menu.performActionForItem(at: menu.indexOfItem(withTitle: "暂停时隐藏字幕"))
         #expect(!panel.isVisible)
         #expect(session.setRate(1.75))
@@ -129,6 +159,7 @@ struct LibraryPlaybackTests {
         again.player.isMuted = true
         defer { again.stop() }
         #expect(again.library.count == 2 && again.playbackRate == 1.75)
+        #expect(again.page == .library && again.audioURL == nil && !again.playerExpanded)
         #expect(again.overlay.locked && again.overlay.hideWhenPaused)
         #expect(again.overlay.style == overlay.style)
         again.resume(try #require(again.library.first))
@@ -139,6 +170,34 @@ struct LibraryPlaybackTests {
         try await wait("删除原 SRT 后仍可切回") { again.cueCount == 9473 && again.caption == originalCue }
         let stored = try fm.contentsOfDirectory(at: store.folder, includingPropertiesForKeys: nil)
         #expect(stored.count == 2 && stored.allSatisfy { $0.pathExtension == "json" })
+    }
+
+    private func checkResizeTargets(_ panel: NSWindow, view: CaptionCanvas) async throws {
+        let frame = panel.frame
+        let border = frame.insetBy(dx: 6, dy: 6)
+        func hitsPanel(_ x: CGFloat) -> Bool {
+            NSWindow.windowNumber(at: CGPoint(x: x, y: border.midY), belowWindowWithWindowNumber: 0) == panel.windowNumber
+        }
+        try await wait("字幕外缘收到窗口系统的鼠标命中") { hitsPanel(border.minX - 5) && hitsPanel(border.maxX + 5) }
+        #expect(!hitsPanel(border.maxX + 7))
+        func hover(_ x: CGFloat, _ y: CGFloat, _ expected: NSCursor.FrameResizePosition?) throws {
+            let point = panel.convertPoint(fromScreen: CGPoint(x: x, y: y))
+            let event = try #require(NSEvent.mouseEvent(with: .mouseMoved, location: point, modifierFlags: [], timestamp: 0,
+                windowNumber: panel.windowNumber, context: nil, eventNumber: 1, clickCount: 0, pressure: 0))
+            panel.sendEvent(event)
+            #expect(view.hoveredEdge == expected)
+        }
+        #expect(!panel.isKeyWindow)
+        for depth in [-5, -2, 0, 4, 11] {
+            try hover(border.minX + CGFloat(depth), border.midY, .left)
+            try hover(border.maxX - CGFloat(depth), border.midY, .right)
+        }
+        try hover(border.maxX - 13, border.midY, nil)
+        try hover(border.minX + 10, border.maxY - 10, .topLeft)
+        try hover(border.maxX + 3, border.minY - 3, .bottomRight)
+        try hover(border.midX, border.maxY + 3, .top)
+        try hover(border.midX, border.minY - 3, .bottom)
+        try hover(border.midX, border.midY, nil)
     }
 
     private func wait(_ name: String, seconds: Int = 15, _ condition: () -> Bool) async throws {

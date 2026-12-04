@@ -32,12 +32,21 @@ public struct CueTimeline: Sendable {
     }
 
     public func active(at time: Double) -> SubtitleCue? {
+        activeIndex(at: time).map { cues[$0] }
+    }
+
+    public func activeIndex(at time: Double) -> Int? {
         var i = insertionIndex(at: time, afterEqual: true)
         while i > 0, longestEnd[i - 1] > time {
             i -= 1
-            if cues[i].end > time { return cues[i] }
+            if cues[i].end > time { return i }
         }
         return nil
+    }
+
+    public func nearestPrecedingIndex(at time: Double) -> Int? {
+        guard !cues.isEmpty else { return nil }
+        return max(0, insertionIndex(at: time, afterEqual: true) - 1)
     }
 
     public func next(at time: Double) -> SubtitleCue? {

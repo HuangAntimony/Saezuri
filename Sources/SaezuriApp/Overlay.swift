@@ -57,7 +57,7 @@ final class CaptionOverlay: ObservableObject {
             .flatMap { try? JSONDecoder().decode(CaptionStyle.self, from: $0) } ?? CaptionStyle()
         locked = defaults.object(forKey: "overlayLocked") as? Bool ?? true
         hideWhenPaused = defaults.bool(forKey: "hideWhenPaused")
-        window = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
+        window = CaptionPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
                          backing: .buffered, defer: false)
         window.title = "Saezuri 字幕"
         window.isOpaque = false
@@ -65,6 +65,7 @@ final class CaptionOverlay: ObservableObject {
         window.hasShadow = false
         window.hidesOnDeactivate = false
         window.isFloatingPanel = true
+        window.acceptsMouseMovedEvents = true
         window.level = .floating
         window.isReleasedWhenClosed = false
         window.collectionBehavior = [.canJoinAllSpaces, .canJoinAllApplications, .fullScreenAuxiliary, .ignoresCycle]
@@ -134,6 +135,7 @@ final class CaptionOverlay: ObservableObject {
         guard shown, !(hideWhenPaused && !playing), !caption.isEmpty || (loaded && !locked),
               let screen = NSScreen.screens.first(where: { $0.displayID == style.displayID })
                 ?? NSApp.mainWindow?.screen ?? NSScreen.main else {
+            canvas.endInteraction()
             window.orderOut(nil)
             return
         }
@@ -145,12 +147,14 @@ final class CaptionOverlay: ObservableObject {
         canvas.fit(caption, style: style, in: size)
         let x = area.minX + (area.width - size.width) * style.horizontalPosition
         let y = area.minY + (area.height - size.height) * style.verticalPosition
-        window.setFrame(NSRect(origin: .init(x: x.rounded(), y: y.rounded()), size: size), display: true)
+        let viewport = NSRect(origin: .init(x: x.rounded(), y: y.rounded()), size: size)
+        window.setFrame(viewport.insetBy(dx: -CaptionCanvas.margin, dy: -CaptionCanvas.margin), display: true)
         canvas.needsDisplay = true
         window.orderFrontRegardless()
     }
 
     func stop() {
+        canvas.endInteraction()
         if let hotKey { UnregisterEventHotKey(hotKey) }
         if let hotKeyHandler { RemoveEventHandler(hotKeyHandler) }
         if let screenObserver { NotificationCenter.default.removeObserver(screenObserver) }
@@ -180,11 +184,39 @@ private extension NSScreen {
     var displayID: UInt32? { (deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value }
 }
 
+final class CaptionPanel: NSPanel {
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .mouseMoved, let canvas = contentView as? CaptionCanvas, canvas.editable,
+           canvas.bounds.contains(canvas.convert(event.locationInWindow, from: nil)) {
+            canvas.mouseMoved(with: event)
+        } else {
+            super.sendEvent(event)
+        }
+    }
+}
+
 final class CaptionCanvas: NSView {
+    // The panel extends past the visible border so WindowServer also routes outside presses to it.
+    static let margin: CGFloat = 6
+    private let innerEdge: CGFloat = 12
+    private let corner: CGFloat = 20
+    private var viewport: NSRect { bounds.insetBy(dx: Self.margin, dy: Self.margin) }
     private var frameToDraw: CTFrame?
     private let padding: CGFloat = 9
     private var drawOffset = CGPoint.zero
-    var editable = false
+    var editable = false {
+        didSet {
+            if !editable { endInteraction() }
+            updateTrackingAreas()
+            needsDisplay = true
+        }
+    }
+    private var tracking: NSTrackingArea?
+    private var pointerInside = false
+    private var pointerY: CGFloat = 0
+    private(set) var hoveredEdge: NSCursor.FrameResizePosition? {
+        didSet { if oldValue != hoveredEdge { needsDisplay = true } }
+    }
     var onDrag: ((NSRect) -> Void)?
     var onDragEnd: (() -> Void)?
     private var drag: (frame: NSRect, origin: NSPoint, edge: NSCursor.FrameResizePosition?)?
@@ -192,33 +224,70 @@ final class CaptionCanvas: NSView {
 
     // The eight resize targets share their geometry with the cursor hit areas.
     private var handles: [(NSCursor.FrameResizePosition, NSRect)] {
-        let g: CGFloat = 9
+        let g = corner, band = innerEdge + Self.margin
         let w = bounds.width, h = bounds.height
         return [
             (.bottomLeft, NSRect(x: 0, y: 0, width: g, height: g)),
             (.bottomRight, NSRect(x: w-g, y: 0, width: g, height: g)),
             (.topLeft, NSRect(x: 0, y: h-g, width: g, height: g)),
             (.topRight, NSRect(x: w-g, y: h-g, width: g, height: g)),
-            (.left, NSRect(x: 0, y: g, width: g, height: h-2*g)),
-            (.right, NSRect(x: w-g, y: g, width: g, height: h-2*g)),
-            (.bottom, NSRect(x: g, y: 0, width: w-2*g, height: g)),
-            (.top, NSRect(x: g, y: h-g, width: w-2*g, height: g))
+            (.left, NSRect(x: 0, y: g, width: band, height: h-2*g)),
+            (.right, NSRect(x: w-band, y: g, width: band, height: h-2*g)),
+            (.bottom, NSRect(x: g, y: 0, width: w-2*g, height: band)),
+            (.top, NSRect(x: g, y: h-band, width: w-2*g, height: band))
         ]
     }
 
     override func resetCursorRects() {
         super.resetCursorRects()
         guard editable else { return }
-        addCursorRect(bounds.insetBy(dx: 9, dy: 9), cursor: .openHand)
+        addCursorRect(viewport.insetBy(dx: innerEdge, dy: innerEdge), cursor: .openHand)
         for (edge, rect) in handles { addCursorRect(rect, cursor: .frameResize(position: edge, directions: .all)) }
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let tracking { removeTrackingArea(tracking); self.tracking = nil }
+        guard editable else { return }
+        // .activeAlways supports mouse movement even when another app has keyboard focus.
+        let area = NSTrackingArea(rect: .zero, options: [.activeAlways, .inVisibleRect, .mouseMoved, .mouseEnteredAndExited],
+                                  owner: self, userInfo: nil)
+        addTrackingArea(area)
+        tracking = area
+    }
+
+    private func updateHover(_ event: NSEvent) {
+        guard editable, !isDragging else { return }
+        pointerInside = true
+        let point = convert(event.locationInWindow, from: nil)
+        hoveredEdge = handles.first { $0.1.contains(point) }?.0
+        let y = point.y.rounded()
+        if y != pointerY, hoveredEdge == .left || hoveredEdge == .right { needsDisplay = true }
+        pointerY = y
+        if let hoveredEdge { NSCursor.frameResize(position: hoveredEdge, directions: .all).set() }
+        else { NSCursor.openHand.set() }
+    }
+
+    override func mouseEntered(with event: NSEvent) { updateHover(event) }
+    override func mouseMoved(with event: NSEvent) { updateHover(event) }
+    override func mouseExited(with event: NSEvent) {
+        if !isDragging { endInteraction() }
+    }
+
+    func endInteraction() {
+        if isDragging { drag = nil; onDragEnd?() }
+        if pointerInside { NSCursor.arrow.set(); pointerInside = false }
+        hoveredEdge = nil
     }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { editable }
 
     override func mouseDown(with event: NSEvent) {
         guard editable, let window else { return }
-        let point = convert(event.locationInWindow, from: nil)
-        drag = (window.frame, window.convertPoint(toScreen: event.locationInWindow), handles.first { $0.1.contains(point) }?.0)
+        updateHover(event)
+        let frame = window.frame.insetBy(dx: Self.margin, dy: Self.margin)
+        drag = (frame, window.convertPoint(toScreen: event.locationInWindow), hoveredEdge)
+        if hoveredEdge == nil { NSCursor.closedHand.set() }
     }
 
     override func mouseDragged(with event: NSEvent) {
@@ -228,10 +297,11 @@ final class CaptionCanvas: NSView {
         let f = drag.frame
         guard let edge = drag.edge else { onDrag?(f.offsetBy(dx: dx, dy: dy)); return }
         var x0 = f.minX, x1 = f.maxX, y0 = f.minY, y1 = f.maxY
-        if [.left, .topLeft, .bottomLeft].contains(edge) { x0 = min(x0 + dx, x1 - 80) }
-        if [.right, .topRight, .bottomRight].contains(edge) { x1 = max(x1 + dx, x0 + 80) }
-        if [.bottom, .bottomLeft, .bottomRight].contains(edge) { y0 = min(y0 + dy, y1 - 44) }
-        if [.top, .topLeft, .topRight].contains(edge) { y1 = max(y1 + dy, y0 + 44) }
+        let limit = window.screen?.visibleFrame.insetBy(dx: 8, dy: 8) ?? .infinite
+        if [.left, .topLeft, .bottomLeft].contains(edge) { x0 = max(limit.minX, min(x0 + dx, x1 - 80)) }
+        if [.right, .topRight, .bottomRight].contains(edge) { x1 = min(limit.maxX, max(x1 + dx, x0 + 80)) }
+        if [.bottom, .bottomLeft, .bottomRight].contains(edge) { y0 = max(limit.minY, min(y0 + dy, y1 - 44)) }
+        if [.top, .topLeft, .topRight].contains(edge) { y1 = min(limit.maxY, max(y1 + dy, y0 + 44)) }
         onDrag?(NSRect(x: x0, y: y0, width: x1-x0, height: y1-y0))
     }
 
@@ -239,6 +309,8 @@ final class CaptionCanvas: NSView {
         guard isDragging else { return }
         drag = nil
         onDragEnd?()
+        if bounds.contains(convert(event.locationInWindow, from: nil)) { updateHover(event) }
+        else { endInteraction() }
     }
 
     func fit(_ caption: String, style: CaptionStyle, in viewport: CGSize) {
@@ -250,7 +322,7 @@ final class CaptionCanvas: NSView {
         var fitted = style
         fitted.lineFraction = 1
         let used = layout(caption, style: fitted, in: viewport)
-        drawOffset = CGPoint(x: floor((viewport.width-used.width)/2), y: floor((viewport.height-used.height)/2))
+        drawOffset = CGPoint(x: Self.margin + floor((viewport.width-used.width)/2), y: Self.margin + floor((viewport.height-used.height)/2))
     }
 
     /// Wrap along the requested line length, then find the smallest cross dimension
@@ -307,11 +379,15 @@ final class CaptionCanvas: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         if editable {
-            let outline = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: 8, yRadius: 8)
+            // Fully clear pixels can let clicks through a nonopaque NSPanel.
+            NSColor.black.withAlphaComponent(0.025).setFill()
+            bounds.fill()
+            let outline = NSBezierPath(roundedRect: viewport.insetBy(dx: 0.5, dy: 0.5), xRadius: 8, yRadius: 8)
             NSColor.black.withAlphaComponent(0.23).setFill()
             outline.fill()
             NSColor.white.withAlphaComponent(0.65).setStroke()
             outline.stroke()
+            drawHandles()
         }
         guard let frameToDraw, let ctx = NSGraphicsContext.current?.cgContext else { return }
         ctx.saveGState()
@@ -320,5 +396,49 @@ final class CaptionCanvas: NSView {
         ctx.setShadow(offset: CGSize(width: 0, height: -1), blur: 3, color: NSColor.black.withAlphaComponent(0.95).cgColor)
         CTFrameDraw(frameToDraw, ctx)
         ctx.restoreGState()
+    }
+
+    private func drawHandles() {
+        let r = viewport.insetBy(dx: 1.5, dy: 1.5)
+        func line(_ a: CGPoint, _ b: CGPoint, width: CGFloat) {
+            let path = NSBezierPath()
+            path.lineWidth = width
+            path.lineCapStyle = .round
+            path.move(to: a)
+            path.line(to: b)
+            path.stroke()
+        }
+        NSColor.white.withAlphaComponent(0.88).setStroke()
+        for x in [r.minX, r.maxX] {
+            line(CGPoint(x: x, y: r.midY - 7), CGPoint(x: x, y: r.midY + 7), width: 3)
+        }
+        guard let edge = hoveredEdge else { return }
+        NSColor.controlAccentColor.setStroke()
+        let left = [.left, .topLeft, .bottomLeft].contains(edge)
+        let top = [.top, .topLeft, .topRight].contains(edge)
+        let x = left ? r.minX : r.maxX, y = top ? r.maxY : r.minY
+        switch edge {
+        case .left, .right:
+            line(CGPoint(x: x, y: r.minY + 7), CGPoint(x: x, y: r.maxY - 7), width: 3)
+            // A background app's requested system cursor may be overridden by the front app.
+            // Keep a width cue on the active grip as well.
+            let badgeY = min(r.maxY - 16, max(r.minY, pointerY - 8))
+            let badge = CGRect(x: left ? x + 14 : x - 36, y: badgeY, width: 22, height: 16)
+            NSColor.black.withAlphaComponent(0.8).setFill()
+            NSBezierPath(roundedRect: badge, xRadius: 7, yRadius: 7).fill()
+            NSColor.white.setStroke()
+            let a = CGPoint(x: badge.minX + 5, y: badge.midY), b = CGPoint(x: badge.maxX - 5, y: badge.midY)
+            line(a, b, width: 1.5)
+            for dy: CGFloat in [-3, 3] {
+                line(a, CGPoint(x: a.x + 3, y: a.y + dy), width: 1.5)
+                line(b, CGPoint(x: b.x - 3, y: b.y + dy), width: 1.5)
+            }
+        case .top, .bottom:
+            line(CGPoint(x: r.minX + 7, y: y), CGPoint(x: r.maxX - 7, y: y), width: 3)
+        default:
+            let p = CGPoint(x: x, y: y)
+            line(p, CGPoint(x: x + (left ? 13 : -13), y: y), width: 3)
+            line(p, CGPoint(x: x, y: y + (top ? -13 : 13)), width: 3)
+        }
     }
 }

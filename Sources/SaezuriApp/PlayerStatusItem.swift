@@ -40,17 +40,13 @@ final class PlayerStatusItem: NSObject, NSMenuDelegate {
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
-        if session.audioURL != nil {
-            menu.addItem(.sectionHeader(title: session.title))
-            action(session.playing ? "暂停" : "播放", #selector(togglePlayback), in: menu)
-        }
-        action("显示播放器", #selector(show), in: menu)
-        action("书库", #selector(showLibrary), in: menu)
+        action("打开书库", #selector(showLibrary), in: menu)
         action("打开文件…", #selector(openFiles), in: menu)
         menu.addItem(.separator())
-        action("显示字幕", #selector(showCaptions), in: menu).state = session.overlay.shown ? .on : .off
-        action("锁定字幕窗口", #selector(lock), in: menu).state = session.overlay.locked ? .on : .off
-        action("暂停时隐藏字幕", #selector(autoHide), in: menu).state = session.overlay.hideWhenPaused ? .on : .off
+        if session.audioURL != nil {
+            action(session.title, #selector(show), in: menu)
+            action(session.playing ? "暂停" : "播放", #selector(togglePlayback), in: menu)
+        }
         let speeds = NSMenu(title: "播放倍速")
         for rate in PlayerSession.rates {
             let option = action(PlayerSession.rateLabel(rate), #selector(changeRate(_:)), in: speeds)
@@ -60,6 +56,11 @@ final class PlayerStatusItem: NSObject, NSMenuDelegate {
         let rateItem = NSMenuItem(title: "播放倍速", action: nil, keyEquivalent: "")
         rateItem.submenu = speeds
         menu.addItem(rateItem)
+        menu.addItem(.separator())
+        action("显示字幕", #selector(showCaptions), in: menu).state = session.overlay.shown ? .on : .off
+        action("锁定字幕窗口", #selector(lock), in: menu).state = session.overlay.locked ? .on : .off
+        action("暂停时隐藏字幕", #selector(autoHide), in: menu).state = session.overlay.hideWhenPaused ? .on : .off
+        action("设置…", #selector(settings), in: menu)
         menu.addItem(.separator())
         menu.addItem(withTitle: "退出 Saezuri", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q").target = NSApp
     }
@@ -71,8 +72,9 @@ final class PlayerStatusItem: NSObject, NSMenuDelegate {
     }
 
     @objc private func togglePlayback() { session.setPlaying(!session.playing) }
-    @objc private func show() { session.showingLibrary = false; showPlayer() }
-    @objc private func showLibrary() { session.showingLibrary = true; showPlayer() }
+    @objc private func show() { session.showBook(); showPlayer() }
+    @objc private func showLibrary() { session.showLibrary(); showPlayer() }
+    @objc private func settings() { session.showSettings(); showPlayer() }
     @objc private func openFiles() {
         showPlayer()
         OpenMedia.choose(["m4b", "srt", "epub"], for: session, allowsMultiple: true)

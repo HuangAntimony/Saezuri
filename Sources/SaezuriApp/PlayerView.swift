@@ -26,182 +26,277 @@ struct PlayerView: View {
     @ObservedObject var overlay: CaptionOverlay
     @ViewState private var adjusting = false
     @ViewState private var scrub = 0.0
-    @ViewState private var showAppearance = false
-    private var browsing: Bool { session.showingLibrary || session.audioURL == nil }
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private var canvas: Color { Color(nsColor: .windowBackgroundColor) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            HStack(spacing: 8) {
-                Image(nsImage: BluebirdIcon.template).renderingMode(.template).foregroundStyle(.tint)
-                Text(browsing && !session.library.isEmpty ? "书库" : "Saezuri").font(.headline)
-                Spacer()
-                if session.audioURL != nil {
-                    Button {
-                        session.showingLibrary.toggle()
-                    } label: {
-                        Label(browsing ? "返回播放" : "书库", systemImage: browsing ? "play.circle" : "books.vertical")
-                    }
+        GeometryReader { geometry in
+            ZStack {
+                libraryPage
+                    .disabled(session.page != .library)
+                    .allowsHitTesting(session.page == .library)
+                    .accessibilityHidden(session.page != .library)
+                if session.playerExpanded {
+                    nowPlaying(size: geometry.size)
+                        .background(canvas)
+                        .disabled(session.page != .book)
+                        .allowsHitTesting(session.page == .book)
+                        .accessibilityHidden(session.page != .book)
+                        .transition(reduceMotion ? .opacity : .move(edge: .bottom))
+                        .zIndex(1)
                 }
-                if !browsing {
-                    Picker("播放倍速", selection: Binding(get: { session.playbackRate }, set: { _ = session.setRate($0) })) {
-                        ForEach(PlayerSession.rates, id: \.self) { rate in
-                            Text(PlayerSession.rateLabel(rate)).tag(rate)
-                        }
-                    }.fixedSize()
-                }
-                if !session.library.isEmpty {
-                    Button { OpenMedia.choose(["m4b","srt","epub"], for: session, allowsMultiple: true) } label: {
-                        Label("打开文件", systemImage: "folder")
+                if session.page == .settings {
+                    VStack(spacing: 8) {
+                        HStack {
+                            Text("设置").font(.largeTitle.bold())
+                            Spacer()
+                            Button("完成", action: session.leaveSettings)
+                                .buttonStyle(.glass).buttonBorderShape(.capsule).keyboardShortcut(.cancelAction)
+                                .accessibilityIdentifier("close-settings")
+                        }.padding(.horizontal, 24).padding(.top, 12)
+                        SubtitleSettingsView(overlay: overlay)
                     }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(canvas)
+                    .transition(.opacity)
+                    .zIndex(2)
                 }
             }
-            if browsing && !session.library.isEmpty {
-                LibraryView(books: session.library, resume: session.resume)
-                if session.audioURL == nil, !session.status.isEmpty {
-                    Text(session.status).font(.caption).foregroundStyle(.secondary)
-                }
-            } else if session.audioURL == nil {
-                VStack(spacing: 14) {
-                    Image(systemName: "book.pages").font(.system(size: 36, weight: .light)).foregroundStyle(.secondary)
-                    Text("打开 M4B 有声书").font(.title2.weight(.medium))
-                    Text(session.status.isEmpty ? "可同时选择 SRT 字幕或配套 EPUB。" : session.status).foregroundStyle(.secondary)
-                    Button("选择文件…") { OpenMedia.choose(["m4b","srt","epub"], for: session, allowsMultiple: true) }
-                        .buttonStyle(.borderedProminent)
-                }.frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                VStack(alignment: .leading, spacing: 7) {
-                    Text(session.title).font(.system(.title, design: .serif).weight(.medium)).lineLimit(2)
-                    HStack(spacing: 8) {
-                        Text(session.source.label)
-                        Text("·")
-                        Text("\(session.cueCount) 条字幕").monospacedDigit()
-                    }.font(.subheadline).foregroundStyle(.secondary)
-                }
-                VStack(spacing: 8) {
-                    Slider(value: Binding(get: { adjusting ? scrub : min(session.position, max(1, session.duration)) },
-                                          set: { scrub = $0 }),
-                           in: 0...max(1, session.duration), onEditingChanged: { started in
-                        if started { scrub = session.position }
-                        else { session.seek(scrub) }
-                        adjusting = started
-                    }).accessibilityLabel("播放进度")
-                    HStack {
-                        Text(Self.clock(adjusting ? scrub : session.position))
-                        Spacer()
-                        Text(Self.clock(session.duration))
-                    }.monospacedDigit().font(.caption).foregroundStyle(.secondary)
-                }
-                HStack(spacing: 22) {
-                    Spacer()
-                    transport("backward.end.fill", "上一句", enabled: session.canGoBack) { session.jump(forward: false) }
-                    Button { session.setPlaying(!session.playing) } label: {
-                        Image(systemName: session.playing ? "pause.circle.fill" : "play.circle.fill")
-                            .font(.system(size: 43)).foregroundStyle(.tint)
-                    }.buttonStyle(.plain).keyboardShortcut(.space, modifiers: []).accessibilityLabel(session.playing ? "暂停" : "播放")
-                    transport("forward.end.fill", "下一句", enabled: session.canGoForward) { session.jump(forward: true) }
-                    Spacer()
-                }
-                Divider()
-                HStack(spacing: 10) {
-                    Menu {
-                        Button("使用日语转录") { session.select(.speech) }
-                        if let srt = session.currentBook?.srt {
-                            Button("使用已导入的 SRT") { session.useImported(srt) }
-                        }
-                        if let epub = session.currentBook?.epub {
-                            Button("使用已导入的 EPUB") { session.useImported(epub) }
-                        }
-                        Divider()
-                        Button("导入 SRT…") { OpenMedia.choose(["srt"], for: session) }
-                        Button("导入 EPUB…") { OpenMedia.choose(["epub"], for: session) }
-                    } label: { Label("字幕来源", systemImage: "captions.bubble") }
-                    .fixedSize()
-                    Button { overlay.toggle() } label: {
-                        Label(overlay.shown ? "隐藏字幕" : "显示字幕", systemImage: overlay.shown ? "eye.slash" : "eye")
-                    }.help(overlay.shortcutAvailable ? "⌥⌘L" : "全局快捷键暂不可用，可用本按钮切换")
-                    Spacer()
-                    Button { showAppearance.toggle() } label: { Label("外观", systemImage: "slider.horizontal.3") }
-                        .popover(isPresented: $showAppearance) { AppearanceView(overlay: overlay) }
-                }
-                VStack(alignment: .leading, spacing: 5) {
-                    HStack {
-                        Text(session.status).lineLimit(1)
-                        Spacer()
-                        if session.generating && session.processed > 0 {
-                            Text("已处理 \(Self.clock(session.processed))").monospacedDigit()
-                        }
-                    }.font(.caption).foregroundStyle(.secondary)
-                    if session.generating && session.duration > 0 {
-                        ProgressView(value: min(session.processed,session.duration), total: session.duration).controlSize(.small)
-                    }
-                }
-            }
+            .clipped()
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: session.page)
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
             if let error = session.errorMessage {
-                HStack(alignment: .top) {
+                HStack(alignment: .firstTextBaseline) {
                     Image(systemName: "exclamationmark.circle")
                     Text(error).font(.callout).textSelection(.enabled)
                     Spacer()
-                    Button { session.errorMessage = nil } label: { Image(systemName: "xmark") }.buttonStyle(.plain)
-                }.foregroundStyle(.red)
+                    Button { session.errorMessage = nil } label: { Image(systemName: "xmark") }
+                        .buttonStyle(.plain).accessibilityLabel("关闭错误提示")
+                }.foregroundStyle(.red).padding(10)
             }
         }
-        .padding(26)
-        .frame(minWidth: 490, maxWidth: .infinity, minHeight: 360, maxHeight: .infinity)
+        .frame(minWidth: 460, minHeight: 340)
+        .background { canvas.ignoresSafeArea() }
+        .onChange(of: session.audioURL) { adjusting = false }
         .dropDestination(for: URL.self) { urls, _ in session.open(urls); return true }
     }
 
+    private var settingsButton: some View {
+        Button(action: session.showSettings) { Label("设置", systemImage: "gearshape") }
+            .buttonStyle(.glass).buttonBorderShape(.capsule).help("设置  ⌘,")
+    }
+
+    private var libraryPage: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("书库").font(.largeTitle.bold())
+                    if !session.library.isEmpty {
+                        Text("\(session.library.count) 本有声书").font(.callout).foregroundStyle(.secondary)
+                    }
+                }
+                Spacer()
+                Button {
+                    OpenMedia.choose(["m4b", "srt", "epub"], for: session, allowsMultiple: true)
+                } label: { Label("打开文件…", systemImage: "plus") }
+                    .buttonStyle(.glass).buttonBorderShape(.capsule).help("打开文件…  ⌘O")
+                settingsButton
+            }
+            if session.library.isEmpty {
+                ContentUnavailableView {
+                    Label("书库中还没有有声书", systemImage: "books.vertical")
+                } description: {
+                    Text("打开或拖入 M4B，可同时选择 SRT 或 EPUB。")
+                }
+            } else {
+                LibraryView(books: session.library, selection: session.currentBook?.id, resume: session.resume)
+            }
+            if session.audioURL == nil, !session.status.isEmpty {
+                Text(session.status).font(.callout).foregroundStyle(.secondary)
+            }
+        }
+        .padding(.horizontal, 24).padding(.top, 12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if session.audioURL != nil {
+                miniPlayer.padding(.horizontal, 16).padding(.vertical, 12)
+            }
+        }
+    }
+
+    private var miniPlayer: some View {
+        Button(action: session.showBook) {
+            HStack(spacing: 12) {
+                BookCover(file: session.currentBook?.coverFile, width: 42, height: 44)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(session.title).font(.headline).lineLimit(1)
+                    Text(Self.clock(adjusting ? scrub : session.position) + " / " + Self.clock(session.duration))
+                        .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 160)
+                Image(systemName: "chevron.up").font(.headline).foregroundStyle(.secondary)
+            }
+            .padding(.leading, 12).padding(.trailing, 20).padding(.vertical, 7)
+            .contentShape(.capsule)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("展开正在播放，" + session.title)
+        .accessibilityIdentifier("expand-player")
+        .help("展开正在播放")
+        .overlay(alignment: .trailing) {
+            HStack(spacing: 12) {
+                seekSlider.frame(width: 96).controlSize(.small)
+                playPauseButton
+            }.padding(.trailing, 48)
+        }
+        .glassEffect(.regular, in: .capsule)
+    }
+
+    private func nowPlaying(size: CGSize) -> some View {
+        let wide = size.width >= 670 && size.height >= 405
+        let artSize = min(214, max(132, size.height * 0.39))
+        return VStack(spacing: size.height < 410 ? 6 : 14) {
+            HStack {
+                Button(action: session.showLibrary) { Label("返回书库", systemImage: "chevron.down") }
+                    .buttonStyle(.glass).buttonBorderShape(.capsule).keyboardShortcut(.cancelAction)
+                    .accessibilityIdentifier("collapse-player")
+                Spacer()
+                settingsButton
+            }
+            .overlay { Text("正在播放").font(.headline).foregroundStyle(.secondary).allowsHitTesting(false) }
+            if wide {
+                HStack(spacing: 26) {
+                    VStack(spacing: 16) {
+                        BookCover(file: session.currentBook?.coverFile, width: artSize, height: artSize)
+                            .shadow(color: .black.opacity(0.13), radius: 8, y: 3)
+                        bookTitle(alignment: .center)
+                    }
+                    .frame(width: min(size.width * 0.32, 290))
+                    Divider()
+                    transcriptSection
+                }
+            } else {
+                HStack(spacing: 12) {
+                    BookCover(file: session.currentBook?.coverFile, width: 46, height: 48)
+                    bookTitle(alignment: .leading)
+                    Spacer()
+                }
+                transcriptSection
+            }
+            expandedControls
+        }
+        .padding(.horizontal, wide ? 24 : 14)
+        .padding(.top, 8).padding(.bottom, 12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func bookTitle(alignment: HorizontalAlignment) -> some View {
+        VStack(alignment: alignment, spacing: 4) {
+            Text(session.title).font(.title2.bold()).lineLimit(2)
+                .multilineTextAlignment(alignment == .center ? .center : .leading)
+            Text("\(session.cueCount) 条字幕").font(.callout).foregroundStyle(.secondary)
+        }
+    }
+
+    private var transcriptSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Text("逐句跟读").font(.headline)
+                Spacer()
+                Menu {
+                    Picker("字幕来源", selection: Binding(get: { session.source.kind }, set: { kind in
+                        switch kind {
+                        case .srt: if let srt = session.currentBook?.srt { session.useImported(srt) }
+                        case .epub: if let epub = session.currentBook?.epub { session.useImported(epub) }
+                        case nil: session.select(.speech)
+                        }
+                    })) {
+                        Text("日语转录").tag(nil as ImportedCompanion.Kind?)
+                        if session.currentBook?.srt != nil { Text("SRT 字幕").tag(Optional(ImportedCompanion.Kind.srt)) }
+                        if session.currentBook?.epub != nil { Text("EPUB 匹配").tag(Optional(ImportedCompanion.Kind.epub)) }
+                    }.pickerStyle(.inline)
+                    Divider()
+                    Button("导入 SRT 或 EPUB…") { OpenMedia.choose(["srt", "epub"], for: session, allowsMultiple: true) }
+                } label: { Label(session.source.label, systemImage: "captions.bubble") }
+                .accessibilityLabel("字幕来源，" + session.source.label).help("字幕来源 · " + session.status).fixedSize()
+                Toggle("悬浮字幕", isOn: Binding(get: { overlay.shown }, set: { if $0 != overlay.shown { overlay.toggle() } }))
+                    .toggleStyle(.switch).controlSize(.small)
+            }
+            if session.generating && session.duration > 0 && session.processed > 0 {
+                ProgressView(value: min(session.processed, session.duration), total: session.duration)
+                    .controlSize(.small).help(session.status)
+            }
+            Divider()
+            if session.cueCount > 0 {
+                TranscriptView(cues: session.cues, activeIndex: session.activeCueIndex,
+                               readingIndex: session.readingIndex, seek: session.seek)
+                    .equatable()
+                    .id(session.generationID)
+            } else {
+                Text(session.status.isEmpty ? "等待字幕…" : session.status)
+                    .font(.callout).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private var playPauseButton: some View {
+        Button { session.setPlaying(!session.playing) } label: {
+            Image(systemName: session.playing ? "pause.fill" : "play.fill")
+                .font(.headline).frame(width: 22, height: 25)
+        }
+        .buttonStyle(.glassProminent).buttonBorderShape(.circle)
+        .accessibilityLabel(session.playing ? "暂停" : "播放")
+        .accessibilityIdentifier("play-pause")
+    }
+
+    private var expandedControls: some View {
+        VStack(spacing: 4) {
+            HStack(spacing: 10) {
+                Text(Self.clock(adjusting ? scrub : session.position))
+                seekSlider
+                Text(Self.clock(session.duration))
+            }.font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+            HStack(spacing: 20) {
+                transport("backward.end.fill", "上一句", enabled: session.canGoBack) { session.jump(forward: false) }
+                playPauseButton
+                transport("forward.end.fill", "下一句", enabled: session.canGoForward) { session.jump(forward: true) }
+            }
+            .frame(maxWidth: .infinity)
+            .overlay(alignment: .trailing) {
+                Picker("播放倍速", selection: Binding(get: { session.playbackRate }, set: { _ = session.setRate($0) })) {
+                    ForEach(PlayerSession.rates, id: \.self) { rate in Text(PlayerSession.rateLabel(rate)).tag(rate) }
+                }
+                .labelsHidden().fixedSize().help("播放倍速")
+            }
+        }
+        .padding(.horizontal, 18).padding(.vertical, 8)
+        .glassEffect(.regular, in: .rect(cornerRadius: 20))
+    }
+
+    private var seekSlider: some View {
+        let end = max(1, session.duration)
+        return Slider(value: Binding(get: { adjusting ? scrub : min(session.position, end) }, set: { value in
+            if adjusting { scrub = value } else { session.seek(value) }
+        }), in: 0...end, onEditingChanged: { started in
+            if started { scrub = session.position } else if adjusting { session.seek(scrub) }
+            adjusting = started
+        })
+        .disabled(session.duration <= 0)
+        .accessibilityLabel("播放进度")
+    }
+
     private func transport(_ symbol: String, _ name: String, enabled: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) { Image(systemName: symbol).font(.title3) }
-            .buttonStyle(.plain).accessibilityLabel(name).help(name).disabled(!enabled)
+        Button(action: action) { Image(systemName: symbol).font(.headline).frame(width: 20, height: 24) }
+            .buttonStyle(.glass).buttonBorderShape(.circle)
+            .accessibilityLabel(name).help(name).disabled(!enabled)
     }
 
     static func clock(_ seconds: Double) -> String {
         guard seconds.isFinite, seconds >= 0, seconds < Double(Int.max) else { return "—" }
         let n = Int(seconds)
         return String(n / 3600) + String(format: ":%02d:%02d", n / 60 % 60, n % 60)
-    }
-}
-
-private struct AppearanceView: View {
-    @ObservedObject var overlay: CaptionOverlay
-    private let families = NSFontManager.shared.availableFontFamilies.sorted()
-    private func binding<T>(_ path: WritableKeyPath<CaptionStyle,T>) -> Binding<T> {
-        Binding(get: { overlay.style[keyPath: path] }, set: { overlay.style[keyPath: path] = $0 })
-    }
-
-    var body: some View {
-        Form {
-            Toggle("锁定字幕窗口", isOn: $overlay.locked)
-            Toggle("暂停时隐藏字幕", isOn: $overlay.hideWhenPaused)
-            Picker("排版", selection: binding(\.vertical)) {
-                Text("横排").tag(false)
-                Text("竖排").tag(true)
-            }.pickerStyle(.segmented)
-            Picker("字体", selection: binding(\.fontName)) {
-                if !families.contains(overlay.style.fontName) {
-                    Text(overlay.style.fontName).tag(overlay.style.fontName)
-                }
-                ForEach(families, id: \.self) { Text($0).tag($0) }
-            }
-            HStack {
-                Slider(value: binding(\.size), in: 14...80, step: 1) { Text("字号") }
-                Text("\(Int(overlay.style.size))").monospacedDigit()
-            }
-            ColorPicker("字幕颜色", selection: Binding(get: { Color(nsColor: overlay.style.color) }, set: { color in
-                if let rgb = NSColor(color).usingColorSpace(.sRGB) {
-                    var style = overlay.style
-                    style.red = rgb.redComponent; style.green = rgb.greenComponent; style.blue = rgb.blueComponent
-                    overlay.style = style
-                }
-            }), supportsOpacity: false)
-            Slider(value: binding(\.lineFraction), in: 0.01...1) { Text(overlay.style.vertical ? "每列高度" : "每行宽度") }
-            Slider(value: binding(\.horizontalPosition), in: 0...1) { Text("左右位置") }
-            Slider(value: binding(\.verticalPosition), in: 0...1) { Text("上下位置") }
-            HStack {
-                Text(overlay.shortcutAvailable ? "字幕显隐  ⌥⌘L" : "⌥⌘L 已被占用").foregroundStyle(.secondary)
-                Spacer()
-                Button("恢复默认") { overlay.style = CaptionStyle() }
-            }.font(.caption)
-        }.padding(20).frame(width: 330)
     }
 }
