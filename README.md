@@ -4,6 +4,8 @@
 
 Play M4B audiobooks on your Mac with synchronized Japanese captions that float above other apps. Requires Apple silicon and macOS 26 or later.
 
+Download `Saezuri-macOS-arm64.zip` from the newest build on the [Releases page](https://github.com/HuangAntimony/Saezuri/releases).
+
 ## Build and run
 
 Install Xcode or Command Line Tools with Swift 6.2 or later, then run this command from the project directory.

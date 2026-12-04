@@ -22,7 +22,7 @@ Saezuri 面向 Apple 芯片和 macOS 26 及以上版本。工程使用 Swift Pac
 | `Sources/SaezuriApp/PlayerSession.swift` | 协调 AVPlayer 播放、定位与倍速，把同一播放状态同步到悬浮字幕和系统 MediaPlayer 控件。播放控制从这里接入。 |
 | `Sources/SaezuriCore/` | 字幕时间轴、SRT 解析、EPUB 正文提取和匹配。`JapaneseTranscription` 使用系统 Speech 框架识别日语。`CaptionGeneration` 协调转录、匹配、缓存恢复和增量输出。 |
 | `Tests/SaezuriCoreTests/`、`Tests/SaezuriAppTests/` | Swift Testing 测试。前者覆盖时间轴、逐字匹配和缓存，后者覆盖书库恢复、来源切换及窗口交互。 |
-| `App/`、`Scripts/`、`Makefile` | 应用元数据、图标源文件和打包入口。GitHub Actions 在推送到 `main` 时通过同一 Makefile 构建并归档应用。 |
+| `App/`、`Scripts/`、`Makefile` | 应用元数据、图标源文件和打包入口。推送到 `main` 后，GitHub Actions 用同一 Makefile 构建应用，将 ZIP 归档并自动发布为 GitHub 预发布附件。 |
 
 ## 字幕与数据
 

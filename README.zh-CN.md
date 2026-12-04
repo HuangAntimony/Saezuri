@@ -4,6 +4,8 @@
 
 在 Mac 上播放 M4B 有声书，并在其他应用上方显示同步的日语字幕。需要 Apple 芯片和 macOS 26 或更新版本。
 
+可在 [Releases 页面](https://github.com/HuangAntimony/Saezuri/releases) 的最新构建中下载 `Saezuri-macOS-arm64.zip`。
+
 ## 构建与运行
 
 安装包含 Swift 6.2 或更新版本的 Xcode 或 Command Line Tools，然后在项目目录运行以下命令。

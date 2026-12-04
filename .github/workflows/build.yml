@@ -4,12 +4,11 @@ on:
   push:
     branches: [main]
 
-permissions:
-  contents: read
-
 jobs:
   build:
     runs-on: macos-26
+    permissions:
+      contents: write
     steps:
       - name: Check out source
         uses: actions/checkout@v7
@@ -31,3 +30,17 @@ jobs:
           archive: false
           if-no-files-found: error
           overwrite: true
+
+      - name: Publish downloadable build to Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          build="${GITHUB_RUN_NUMBER}.${GITHUB_RUN_ATTEMPT}"
+          tag="build-$build"
+          asset="Saezuri-macOS-arm64.zip"
+          gh release create "$tag" "$RUNNER_TEMP/$asset" \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --prerelease --latest=false --title "Saezuri build $build" \
+            --notes "For Apple silicon Macs running macOS 26 or later. Built from $GITHUB_SHA."
+          printf '[Download %s](%s/%s/releases/download/%s/%s)\n' \
+            "$asset" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$tag" "$asset" >> "$GITHUB_STEP_SUMMARY"
