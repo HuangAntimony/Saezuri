@@ -28,7 +28,7 @@ struct GenerationCacheTests {
             let complete = true
             let processed = 70.0
         }
-        let raw = try dir.appendingPathComponent("ja-2-" + MediaFileIdentity.version(audio) + ".json")
+        let raw = try dir.appendingPathComponent("ja-tokens-1-" + MediaFileIdentity.version(audio) + ".json")
         try JSONEncoder().encode(SavedSpeech(cues: speech)).write(to: raw)
         let partial = Task {
             try await CaptionGeneration(storage: dir).run(audio: audio, book: book, preparedBook: true, onUpdate: { batch, _ in

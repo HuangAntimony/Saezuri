@@ -49,17 +49,20 @@ public enum JapaneseTranscription {
                 for try await result in recognizer.results {
                     try Task.checkCancellation()
                     guard result.isFinal else { continue }
-                    var runs: [SubtitleCue] = []
+                    var runs: [SpeechTiming] = []
                     var previousEnd = offset + result.range.start.seconds
                     for run in result.text.runs {
-                        let range = run.audioTimeRange
-                        let start = min(duration, range.map { offset + $0.start.seconds } ?? previousEnd)
-                        let end = min(duration, range.map { offset + $0.end.seconds } ?? start)
-                        runs.append(SubtitleCue(start: start, end: end, text: String(result.text.characters[run.range])))
-                        previousEnd = end
+                        let range = run.audioTimeRange.flatMap {
+                            $0.isValid && $0.start.isNumeric && $0.end.isNumeric ? $0 : nil
+                        }
+                        let start = range.map { offset + $0.start.seconds } ?? previousEnd
+                        let end = range.map { offset + $0.end.seconds } ?? start
+                        runs.append(SpeechTiming(start: start, end: end, text: String(result.text.characters[run.range]),
+                                                 isEstimated: range == nil))
+                        previousEnd = min(duration, end)
                     }
                     let through = min(duration, offset + result.range.end.seconds)
-                    let batch = segmenter.consume(runs, through: through)
+                    let batch = segmenter.consume(runs, through: through, duration: duration)
                     await onBatch(batch.cues, batch.checkpoint)
                 }
                 try Task.checkCancellation()
@@ -79,29 +82,37 @@ public enum JapaneseTranscription {
 // halfway through a sentence. Keep that tail until a spoken boundary arrives.
 struct JapaneseSentenceBuffer {
     private var text = ""
+    private var timings: [SpeechTiming] = []
     private var start: Double?
     private var end = 0.0
     private var terminated = false
 
-    mutating func consume(_ runs: [SubtitleCue], through: Double) -> (cues: [SubtitleCue], checkpoint: Double) {
+    mutating func consume(_ runs: [SpeechTiming], through: Double, duration: Double = .infinity)
+        -> (cues: [SubtitleCue], checkpoint: Double) {
         var cues: [SubtitleCue] = []
         for run in runs {
             let count = Double(run.text.count)
+            let runStart = min(duration, run.start), runEnd = min(duration, run.end)
+            var fragment = ""
             for (index, character) in run.text.enumerated() {
-                let lower = run.start + (run.end - run.start) * Double(index) / count
-                let upper = run.start + (run.end - run.start) * Double(index + 1) / count
+                let lower = runStart + (runEnd - runStart) * Double(index) / count
+                let upper = runStart + (runEnd - runStart) * Double(index + 1) / count
                 let terminal = "。！？!?".contains(character)
                 let closing = terminal || "」』）】”’".contains(character)
                 if let start, !closing, !character.isWhitespace,
                    terminated || lower - end >= 1.5 || lower - start >= 20 || text.count >= 96 {
+                    if !fragment.isEmpty { timings.append(run.fragment(fragment)) }
+                    fragment = ""
                     flush(into: &cues)
                 }
                 if start == nil, character.isWhitespace { continue }
                 if start == nil { start = lower }
                 text.append(character)
+                fragment.append(character)
                 end = upper
                 terminated = terminated || terminal
             }
+            if !fragment.isEmpty { timings.append(run.fragment(fragment)) }
         }
         // An entirely untimed run can still use the enclosing result's end.
         if let start, end <= start { end = max(start, through) }
@@ -120,11 +131,32 @@ struct JapaneseSentenceBuffer {
         if let start {
             let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
             if !trimmed.isEmpty {
-                cues.append(SubtitleCue(start: start, end: max(start, end), text: trimmed))
+                cues.append(SubtitleCue(start: start, end: max(start, end), text: trimmed,
+                                        timings: displayedTimings(for: trimmed)))
             }
         }
         start = nil
         text = ""
+        timings.removeAll(keepingCapacity: true)
         terminated = false
+    }
+
+    private func displayedTimings(for trimmed: String) -> [SpeechTiming] {
+        var displayed = timings
+        if text.utf8.count != trimmed.utf8.count {
+            // Intersect each original run with the text retained by the existing
+            // whitespace trim. A split or trimmed run keeps its observed interval.
+            let retained = (text as NSString).range(of: trimmed, options: .literal)
+            var offset = 0
+            displayed = timings.compactMap { timing in
+                let run = timing.text as NSString
+                let intersection = NSIntersectionRange(retained, NSRange(location: offset, length: run.length))
+                defer { offset += run.length }
+                guard intersection.length > 0 else { return nil }
+                let local = NSRange(location: intersection.location - offset, length: intersection.length)
+                return timing.fragment(run.substring(with: local))
+            }
+        }
+        return displayed
     }
 }

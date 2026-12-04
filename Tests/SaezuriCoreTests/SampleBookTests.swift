@@ -27,6 +27,7 @@ struct SampleBookTests {
         #expect(timed.active(at: 15_489) == timed.cues[4736])
         #expect(timed.active(at: 30_971) == timed.cues.last)
 
+        var endingToken: SpeechTiming?
         for source: URL? in [nil, epub] {
             let output = GenerationOutput()
             try await CaptionGeneration().run(audio: audio, book: source, onUpdate: { cues, through in
@@ -40,11 +41,70 @@ struct SampleBookTests {
             #expect(zip(cues, cues.dropFirst()).allSatisfy { $0.start < $1.start })
             #expect(cues.allSatisfy { $0.end > $0.start && !$0.text.isEmpty })
             if source != nil {
-                let bookSentences = Set(try EPUBReader.sentences(from: epub))
-                let matches = cues.filter { bookSentences.contains($0.text) }
-                #expect(matches.count > cues.count / 2)
+                #expect(zip(cues, cues.dropFirst()).allSatisfy { $0.end <= $1.start })
+                let timedTextIsComplete = cues.allSatisfy { cue in
+                    guard let runs = cue.timings, runs.map(\.text).joined() == cue.text else { return false }
+                    return runs.allSatisfy { cue.start <= $0.start && $0.start <= $0.end && $0.end <= cue.end }
+                }
+                #expect(timedTextIsComplete)
+                try checkReportedBoundary(cues, book: EPUBReader.sentences(from: epub),
+                                          reference: timed, endingToken: #require(endingToken))
+                checkFullBookCoverage(cues, reference: timed.cues)
+            } else {
+                let spoken = try #require(timed.active(at: 7_840.623))
+                endingToken = cues.lazy.filter { $0.start < spoken.end && spoken.start < $0.end }
+                    .flatMap { $0.timings ?? [] }.last {
+                        !$0.isEstimated && $0.text.contains("た") && $0.start >= spoken.start && $0.end <= spoken.end
+                    }
             }
         }
+    }
+
+    private func checkReportedBoundary(_ cues: [SubtitleCue], book: [String], reference: CueTimeline,
+                                       endingToken: SpeechTiming) throws {
+        let reportedTime = 7_840.623
+        let spoken = try #require(reference.active(at: reportedTime))
+        let following = try #require(reference.next(at: reportedTime))
+        #expect(spoken.text.hasSuffix("鳴きました。"))
+        #expect(following.start == 7_843.043)
+        let bookIndex = try #require(book.firstIndex { $0.hasPrefix(following.text) })
+        try #require(bookIndex > 0)
+        let timeline = CueTimeline(cues)
+        let current = try #require(timeline.active(at: reportedTime))
+        #expect(current.text.hasSuffix("鳴きました。"))
+        #expect(book[bookIndex - 1].contains(current.text))
+        let kana = try #require(current.timings?.last { $0.text == "た" })
+        #expect(!kana.isEstimated && kana.start == endingToken.start && kana.end == endingToken.end)
+        let next = try #require(timeline.next(at: reportedTime))
+        #expect(next.text.hasPrefix("上目づかい"))
+        #expect(book[bookIndex].hasPrefix(next.text))
+        #expect(abs(next.start - following.start) <= 0.20)
+        #expect(current.end <= next.start)
+        #expect(timeline.active(at: (current.end + next.start) / 2) == nil)
+        #expect(timeline.active(at: spoken.end - 0.20) == current)
+        #expect(timeline.active(at: next.start) == next)
+    }
+
+    // The reference and EPUB split dialogue differently. Compare continuous text near
+    // each independent SRT timestamp, allowing two seconds for differences in cue boundaries.
+    private func checkFullBookCoverage(_ cues: [SubtitleCue], reference: [SubtitleCue]) {
+        func letters(_ text: String) -> String {
+            String(String.UnicodeScalarView(text.precomposedStringWithCompatibilityMapping
+                .lowercased().unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) }))
+        }
+        let text = cues.map { letters($0.text) }
+        var first = 0, eligible = 0, found = 0
+        for anchor in reference {
+            let phrase = letters(anchor.text)
+            guard phrase.count >= 8 else { continue }
+            eligible += 1
+            while first < cues.count && cues[first].end < anchor.start - 2 { first += 1 }
+            var last = first
+            while last < cues.count && cues[last].start <= anchor.end + 2 { last += 1 }
+            if text[first..<last].joined().contains(phrase) { found += 1 }
+        }
+        #expect(eligible > 7_000)
+        #expect(found * 100 >= eligible * 97)
     }
 }
 

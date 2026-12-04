@@ -16,7 +16,6 @@ private struct Alignment: Codable {
 private struct CaptionFiles {
     let transcript: URL
     let alignment: URL?
-    let legacy: [URL]
 
     init(audio: URL, book: URL?, root: URL?) throws {
         let fm = FileManager.default
@@ -24,28 +23,11 @@ private struct CaptionFiles {
             .appendingPathComponent("moe.antimony.saezuri/Generated")
         try fm.createDirectory(at: folder, withIntermediateDirectories: true)
         let audioVersion = try MediaFileIdentity.version(audio)
-        transcript = folder.appendingPathComponent("ja-2-" + audioVersion + ".json")
+        transcript = folder.appendingPathComponent("ja-tokens-1-" + audioVersion + ".json")
         alignment = try book.map {
-            let key = try MediaFileIdentity.digest("ja-2|align-1|" + audioVersion + "|" + MediaFileIdentity.contentDigest($0))
+            let key = try MediaFileIdentity.digest("ja-tokens-1|epub-characters-2|" + audioVersion + "|" + MediaFileIdentity.contentDigest($0))
             return folder.appendingPathComponent("alignment-" + key + ".json")
         }
-        let info = try audio.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
-        let oldKey = MediaFileIdentity.digest("ja-2|\(audio.standardizedFileURL.path)|\(info.fileSize ?? 0)|\(info.contentModificationDate?.timeIntervalSince1970 ?? 0)")
-        let base = fm.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-        legacy = root == nil ? ["moe.antimony.saezuri", "com.saezuri.player"].map {
-            base.appendingPathComponent($0 + "/Transcripts/" + oldKey + ".json")
-        } : []
-    }
-
-    func loadTranscript() -> Transcript {
-        if let current: Transcript = Self.read(transcript) { return current }
-        for old in legacy {
-            if let previous: Transcript = Self.read(old) {
-                Self.save(previous, to: transcript)
-                return previous
-            }
-        }
-        return Transcript()
     }
 
     static func read<T: Decodable>(_ url: URL?) -> T? {
@@ -81,7 +63,7 @@ public actor CaptionGeneration {
             try await publish(result, update: onUpdate)
             return
         }
-        transcript = files?.loadTranscript() ?? Transcript()
+        transcript = CaptionFiles.read(files?.transcript) ?? Transcript()
         if let book {
             await onStatus("正在准备 EPUB 匹配…")
             let text = preparedBook

@@ -1,290 +1,342 @@
 import Foundation
 
-/// Follows narration through a book. Only complete, supported EPUB sentences
-/// replace the recognition text. Emitted cues are never revised.
+/// Incremental counterpart of Hoshi Reader's EPUB-anchored character alignment.
+/// An EPUB character is assigned an audio time before any subtitle text is emitted.
 public struct BookMatcher {
-    private struct Sentence {
-        let text: String
-        let letters: [UInt32]
-    }
-
-    private struct Gram: Hashable {
-        let a, b, c: UInt32
-        init(_ letters: [UInt32], _ i: Int) {
-            a = letters[i]
-            b = letters[i + 1]
-            c = letters[i + 2]
-        }
-    }
-
-    private struct Location {
-        let sentence, offset: Int
-    }
-
-    private struct Candidate: Hashable {
-        let sentence, start: Int
-    }
-
-    private struct Match {
-        let candidate: Candidate
-        let length: Int
-        let score: Double
-    }
-
-    private struct Speech {
-        let cue: SubtitleCue
-        let raw: [Character]
-        let letters: [UInt32]
-        // Index of each normalized character in the unmodified recognition string.
-        let positions: [Int]
-
-        init(_ cue: SubtitleCue) {
-            self.cue = cue
-            raw = Array(cue.text)
-            var letters: [UInt32] = []
-            var positions: [Int] = []
-            for (i, c) in raw.enumerated() {
-                let units = BookMatcher.normalize(String(c))
-                letters.append(contentsOf: units)
-                positions.append(contentsOf: repeatElement(i, count: units.count))
-            }
-            self.letters = letters
-            self.positions = positions
-        }
-
-        func split(after count: Int) -> (SubtitleCue, Speech?) {
-            guard count < letters.count else { return (cue, nil) }
-            var boundary = positions[count]
-            while boundary > 0 && "「『（【〈《“‘".contains(raw[boundary - 1]) {
-                boundary -= 1
-            }
-            let time = cue.start + (cue.end - cue.start) * Double(boundary) / Double(raw.count)
-            let head = SubtitleCue(start: cue.start, end: time, text: String(raw[..<boundary]))
-            let tail = SubtitleCue(start: time, end: cue.end, text: String(raw[boundary...]))
-            return (head, Speech(tail))
-        }
-    }
-
-    private let book: [Sentence]
-    private let index: [Gram: [Location]]
-    private var nextSentence = 0
-    private var hasMatch = false
-    private var pending: [Speech] = []
+    private let book: AlignedBookText
+    private let probes: [[UInt32]: [Int]]
+    private var nextPiece = 0
+    private var pending: [SpeechFragment] = []
+    private var pendingCount = 0
+    private var held: SubtitleCue?
 
     struct Checkpoint: Codable {
-        let nextSentence: Int
-        let hasMatch: Bool
+        let nextPiece: Int
         let pending: [SubtitleCue]
+        let held: SubtitleCue?
     }
 
     var checkpoint: Checkpoint {
-        Checkpoint(nextSentence: nextSentence, hasMatch: hasMatch, pending: pending.map(\.cue))
+        Checkpoint(nextPiece: nextPiece, pending: pending.map(\.cue), held: held)
     }
 
     mutating func restore(_ state: Checkpoint) -> Bool {
-        guard (0...book.count).contains(state.nextSentence) else { return false }
-        nextSentence = state.nextSentence
-        hasMatch = state.hasMatch
-        pending = state.pending.map(Speech.init)
+        guard (0...book.pieces.count).contains(state.nextPiece) else { return false }
+        nextPiece = state.nextPiece
+        pending = state.pending.map(SpeechFragment.init)
+        pendingCount = pending.reduce(0) { $0 + $1.letters.count }
+        held = state.held
         return true
     }
 
     public init(sentences: [String]) {
-        book = sentences.compactMap {
-            let letters = Self.normalize($0)
-            return letters.isEmpty ? nil : Sentence(text: $0, letters: letters)
-        }
-        var index: [Gram: [Location]] = [:]
-        for (n, sentence) in book.enumerated() where sentence.letters.count >= 3 {
-            for offset in 0...(sentence.letters.count - 3) {
-                index[Gram(sentence.letters, offset), default: []].append(Location(sentence: n, offset: offset))
+        book = AlignedBookText(sentences: sentences)
+        var index: [[UInt32]: [Int]] = [:]
+        if book.letters.count >= Self.probeSize {
+            for i in 0...book.letters.count - Self.probeSize {
+                index[Array(book.letters[i..<i + Self.probeSize]), default: []].append(i)
             }
         }
-        self.index = index
+        probes = index
     }
+
+    private static let probeSize = 12
+    private static let blockSize = 2000
 
     public mutating func append(_ batch: [SubtitleCue], final: Bool = false) -> [SubtitleCue] {
-        guard !book.isEmpty else { return batch }
-        var emitted: [SubtitleCue] = []
-        // Feed a cue at a time so a replay of saved recognition and live callbacks
-        // produce the same matches regardless of how the caller groups the cues.
+        var ready: [SubtitleCue] = []
         for cue in batch {
-            pending.append(Speech(cue))
-            drain(final: false, into: &emitted)
+            let part = SpeechFragment(cue)
+            pending.append(part)
+            pendingCount += part.letters.count
+            // An exact, complete EPUB sentence needs no following context. Otherwise keep
+            // a look-ahead so a trailing ASR fragment can still finish the current passage.
+            if exactSentence() {
+                drain(all: true, into: &ready)
+            } else if pending.count >= 12 || pendingCount >= 320 {
+                drain(all: false, into: &ready)
+            }
         }
-        if final { drain(final: true, into: &emitted) }
-        return emitted
+        if final {
+            drain(all: true, into: &ready)
+            if let held { ready.append(held); self.held = nil }
+        }
+        return ready
     }
 
-    private mutating func drain(final: Bool, into output: inout [SubtitleCue]) {
-        while let first = pending.first {
-            if first.letters.isEmpty || nextSentence == book.count {
-                output.append(pending.removeFirst().cue)
-                continue
+    private func exactSentence() -> Bool {
+        guard nextPiece < book.pieces.count, pendingCount > 0 else { return false }
+        let start = book.pieces[nextPiece].start
+        let end = start + pendingCount
+        guard book.sentenceEnds.contains(end) else { return false }
+        return pending.lazy.flatMap(\.letters).lazy.map(\.value).elementsEqual(book.letters[start..<end])
+    }
+
+    private mutating func drain(all: Bool, into output: inout [SubtitleCue]) {
+        guard !pending.isEmpty else { return }
+        var speech: [SpokenLetter] = []
+        var boundaries = [0]
+        for (index, fragment) in pending.enumerated() {
+            speech += fragment.letters.map { l in
+                SpokenLetter(value: l.value, cue: index, raw: l.raw, start: l.start, end: l.end,
+                             observed: l.observed, hasToken: l.hasToken)
             }
-            // Avoid combining words across a long stretch of silence.
-            var contiguous = 1
-            while contiguous < pending.count && pending[contiguous].cue.start - pending[contiguous-1].cue.end <= 2.5 {
-                contiguous += 1
-            }
-            let fragments = pending.prefix(contiguous)
-            let speech = fragments.flatMap(\.letters)
-            // Compatibility normalization can expand one glyph into several
-            // letters. Split only between original graphemes when timing cues.
-            var insideGlyph = Set<Int>()
-            var offset = 0
-            for fragment in fragments {
-                for i in fragment.positions.indices.dropFirst() where fragment.positions[i] == fragment.positions[i - 1] {
-                    insideGlyph.insert(offset + i)
+            boundaries.append(speech.count)
+        }
+        var count = all ? pending.count : max(1, pending.count - 3)
+        let hits = alignment(speech.map(\.value))
+        var spans: [(piece: Int, span: BookSpan)] = []
+        if let last = hits.keys.max() {
+            var index = nextPiece
+            if let first = hits.keys.min() {
+                // Skip chapters the recording omitted without scanning their punctuation.
+                var hi = book.pieces.count
+                while index < hi {
+                    let mid = (index + hi) / 2
+                    if book.pieces[mid].end <= first { index = mid + 1 } else { hi = mid }
                 }
-                offset += fragment.letters.count
             }
-            if let match = bestMatch(speech, firstLength: first.letters.count, insideGlyph: insideGlyph) {
-                if match.candidate.start > 0 {
-                    output.append(contentsOf: consume(match.candidate.start))
+            while index < book.pieces.count && book.pieces[index].start <= last {
+                if let span = book.render(index, hits: hits, spoken: speech, previousEnd: spans.last?.span.cue.end),
+                   span.speechRange.lowerBound >= (spans.last?.span.speechRange.upperBound ?? 0) {
+                    spans.append((index, span))
                 }
-                let parts = consume(match.length)
-                output.append(SubtitleCue(start: parts[0].start, end: parts[parts.count - 1].end,
-                                          text: book[match.candidate.sentence].text))
-                nextSentence = match.candidate.sentence + 1
-                hasMatch = true
-            } else if final || contiguous < pending.count || pending.count >= 5 || speech.count >= 180 ||
-                        ((pending.last?.cue.end ?? first.cue.end) - first.cue.start > 28) {
-                output.append(pending.removeFirst().cue)
-            } else {
+                index += 1
+            }
+        }
+        if !all {
+            for (_, span) in spans where span.speechRange.contains(boundaries[count]) && !span.speechRange.isEmpty {
+                let first = speech[span.speechRange.lowerBound].cue
+                if first > 0 { count = first }
+                else { count = speech[span.speechRange.upperBound - 1].cue + 1 }
                 break
             }
         }
+        let end = boundaries[count]
+        var position = 0
+        var batch: [SubtitleCue] = []
+        for (piece, span) in spans where span.speechRange.upperBound <= end {
+            // Empty ranges represent a short book-only passage timed between its neighbours.
+            guard span.speechRange.lowerBound >= position else { continue }
+            batch += fallback(position..<span.speechRange.lowerBound, boundaries: boundaries, limit: count)
+            batch.append(span.cue)
+            position = span.speechRange.upperBound
+            nextPiece = piece + 1
+        }
+        batch += fallback(position..<end, boundaries: boundaries, limit: count)
+        // Nonlexical utterances do not participate in the character diff.
+        for fragment in pending.prefix(count) where fragment.letters.isEmpty { batch.append(fragment.cue) }
+        batch.sort { $0.start < $1.start }
+        for cue in batch { publish(cue, into: &output) }
+        pending.removeFirst(count)
+        pendingCount -= end
     }
 
-    /// Return unmodified recognition fragments and advance the pending timeline.
-    private mutating func consume(_ length: Int) -> [SubtitleCue] {
-        var remaining = length
+    private func fallback(_ range: Range<Int>, boundaries: [Int], limit: Int) -> [SubtitleCue] {
+        guard !range.isEmpty else { return [] }
         var result: [SubtitleCue] = []
-        while remaining > 0 {
-            let part = pending.removeFirst()
-            let taken = min(remaining, part.letters.count)
-            let (head, tail) = part.split(after: taken)
-            result.append(head)
-            if let tail { pending.insert(tail, at: 0) }
-            remaining -= taken
+        for i in 0..<limit {
+            let lo = max(boundaries[i], range.lowerBound), hi = min(boundaries[i + 1], range.upperBound)
+            if lo < hi, let cue = pending[i].slice((lo - boundaries[i])..<(hi - boundaries[i])) {
+                result.append(cue)
+            }
         }
         return result
     }
 
-    private static func normalize(_ text: String) -> [UInt32] {
-        let folded = text.precomposedStringWithCompatibilityMapping.lowercased()
-        return folded.unicodeScalars.compactMap { scalar in
-            guard CharacterSet.alphanumerics.contains(scalar) else { return nil }
-            let value = scalar.value
-            return (0x30A1...0x30F6).contains(value) ? value - 0x60 : value
+    private mutating func publish(_ cue: SubtitleCue, into output: inout [SubtitleCue]) {
+        // A fallback can contain part of a longer Speech token. Bound the displayed
+        // fragment to its cue; the transcript cache retains the original token range.
+        var current = Self.clipped(cue, start: cue.start, end: cue.end)
+        if let previous = held {
+            // Adjacent book segments can share a single timed recognizer token.
+            if current.start <= previous.start && current.end > previous.start {
+                let split = (previous.start + min(previous.end, current.end)) / 2
+                current = Self.clipped(current, start: split, end: current.end)
+            }
+            let end = min(current.start, previous.end)
+            if end > previous.start {
+                output.append(Self.clipped(previous, start: previous.start, end: end))
+            }
+            held = nil
         }
+        if current.timings == nil { output.append(current) }
+        else { held = current }
     }
 
-    private func bestMatch(_ speech: [UInt32], firstLength: Int, insideGlyph: Set<Int>) -> Match? {
-        var votes: [Candidate: Int] = [:]
-        var distinctive = Set<Candidate>()
-        let nearbyEnd = min(book.count, nextSentence + 9)
-        for n in nextSentence..<nearbyEnd {
-            votes[Candidate(sentence: n, start: 0)] = 0
+    private static func clipped(_ cue: SubtitleCue, start: Double, end: Double) -> SubtitleCue {
+        guard start != cue.start || end != cue.end ||
+                cue.timings?.contains(where: { $0.start < start || $0.end > end }) == true else { return cue }
+        let times = cue.timings?.map { run in
+            SpeechTiming(start: min(end, max(start, run.start)), end: min(end, max(start, run.end)),
+                         text: run.text, isEstimated: run.isEstimated, originalText: run.originalText)
         }
-
-        // A rare trigram identifies a possible book sentence and where it starts
-        // in the recognized audio. The edit check below verifies the whole sentence.
-        if speech.count >= 3 {
-            for i in 0...min(speech.count - 3, firstLength + 64) {
-                guard let locations = index[Gram(speech, i)], locations.count <= 24 else { continue }
-                for loc in locations where loc.sentence >= nextSentence {
-                    let start = max(0, i - loc.offset)
-                    if start < firstLength {
-                        let candidate = Candidate(sentence: loc.sentence, start: start)
-                        votes[candidate, default: 0] += 1
-                        if locations.count == 1 { distinctive.insert(candidate) }
-                    }
-                }
-            }
-        }
-
-        let ranked = votes.sorted {
-            if $0.value != $1.value { return $0.value > $1.value }
-            if $0.key.start != $1.key.start { return $0.key.start < $1.key.start }
-            return $0.key.sentence < $1.key.sentence
-        }
-        var candidates = Set(ranked.prefix(16).map(\.key))
-        for n in nextSentence..<nearbyEnd { candidates.insert(Candidate(sentence: n, start: 0)) }
-        var best: Match?
-        for candidate in candidates {
-            let n = candidate.sentence, start = candidate.start
-            if insideGlyph.contains(start) { continue }
-            let target = book[n].letters
-            let distance = n - nextSentence
-            let votesForCandidate = votes[candidate, default: 0]
-            let far = distance >= 9
-            if far && (target.count < 10 || votesForCandidate < 3 || !distinctive.contains(candidate)) { continue }
-            // Short lines recur throughout most novels. Only trust them in established order.
-            if target.count <= 4 && !(hasMatch && distance == 0 && start == 0) { continue }
-            if start > 0 && (target.count < 7 || votesForCandidate < 2) { continue }
-            let threshold: Double
-            if target.count <= 4 { threshold = 1 }
-            else if start > 0 && hasMatch && distance <= 1 && target.count >= 10 && distinctive.contains(candidate) {
-                // One recognition cue can contain an extra spoken phrase followed by
-                // the expected sentence. A unique book anchor identifies that restart.
-                threshold = 0.70
-            } else if far || start > 0 { threshold = 0.85 }
-            else if distance > 2 || !hasMatch { threshold = 0.77 }
-            else { threshold = 0.70 }
-            guard let span = matchingPrefix(target, speech: speech, start: start, threshold: threshold),
-                  !insideGlyph.contains(start + span.length) else { continue }
-            // Prefer an earlier reliable sentence. Slight spelling differences
-            // should not cause a later exact sentence to swallow the preceding cue.
-            let score = span.similarity - min(0.35, Double(start) * 0.026)
-                        - min(0.13, Double(distance) * 0.015)
-            let match = Match(candidate: candidate, length: span.length, score: score)
-            if let previous = best {
-                if score > previous.score || (score == previous.score &&
-                    (start < previous.candidate.start || (start == previous.candidate.start && n < previous.candidate.sentence))) {
-                    best = match
-                }
-            } else { best = match }
-        }
-        return best
+        return SubtitleCue(start: start, end: end, text: cue.text, timings: times)
     }
 
-    /// Compute edit distance from one complete book sentence to a prefix of the
-    /// recognition stream. Trying nearby end positions accommodates ASR insertions.
-    private func matchingPrefix(_ text: [UInt32], speech: [UInt32], start: Int, threshold: Double)
-        -> (length: Int, similarity: Double)? {
-        let count = text.count
-        let budget = Int((Double(count) * (1 - threshold) + 0.00001).rounded(.down))
-        let limit = min(speech.count - start, count + budget)
-        guard limit >= count - budget else { return nil }
-        if count <= limit && speech[start..<(start + count)].elementsEqual(text) { return (count, 1) }
-        guard budget > 0 else { return nil }
-        var previous = Array(0...limit)
-        var current = Array(repeating: budget + 1, count: limit + 1)
-        for i in 1...count {
-            let lower = max(1, i - budget), upper = min(limit, i + budget)
-            current[0] = i
-            if lower > 1 { current[lower - 1] = budget + 1 }
-            var minimum = current[0]
-            for j in lower...upper {
-                current[j] = min(previous[j] + 1, current[j-1] + 1,
-                                 previous[j-1] + (text[i-1] == speech[start+j-1] ? 0 : 1))
-                minimum = min(minimum, current[j])
+    private struct Anchor { let speech: Int; let book: Int }
+
+    private func anchors(_ speech: [UInt32], from start: Int) -> [Anchor] {
+        let size = Self.probeSize
+        guard speech.count >= size else { return [] }
+        var result: [Anchor] = []
+        var i = 0, cursor = start, speechCursor = 0
+        while i <= speech.count - size {
+            if let offsets = probes[Array(speech[i..<i + size])] {
+                // After locating the reading, Hoshi bounds each probe by the previous
+                // anchor. A transcription error can coincidentally quote a later chapter.
+                let limit = cursor == 0 ? book.letters.count : cursor + Self.blockSize + speech.count
+                let near = offsets.filter { $0 >= cursor && $0 < limit }
+                if near.count == 1, let found = near.first,
+                   found <= cursor + (i - speechCursor) + 64 || corroborated(speech, at: i, bookOffset: found) {
+                    result.append(Anchor(speech: i, book: found))
+                    cursor = found + size
+                    i += size
+                    speechCursor = i
+                    continue
+                }
             }
-            if upper < limit { current[upper+1] = budget + 1 }
-            if minimum > budget { return nil }
-            swap(&previous, &current)
+            i += 1
         }
-        let end = (max(1,count-budget)...limit).min {
-            if previous[$0] != previous[$1] { return previous[$0] < previous[$1] }
-            return abs($0-count) < abs($1-count)
-        }!
-        guard previous[end] <= budget else { return nil }
-        // A truncated recognition batch may be an exact prefix of a longer sentence.
-        // Wait for its ending before publishing an approximate completion.
-        if end == speech.count - start && end < count &&
-            text.prefix(end).elementsEqual(speech[start...]) { return nil }
-        return (end, 1 - Double(previous[end]) / Double(count))
+        return result
+    }
+
+    // A lone exact quote can recur further ahead with slightly different spelling.
+    // Require independent text beyond the quote before skipping a stretch of the EPUB.
+    private func corroborated(_ speech: [UInt32], at index: Int, bookOffset: Int) -> Bool {
+        let first = index + 3 * Self.probeSize
+        let last = min(speech.count - Self.probeSize, index + 160)
+        guard first <= last else { return false }
+        for next in stride(from: first, through: last, by: 3) {
+            let expected = bookOffset + next - index
+            if let positions = probes[Array(speech[next..<next + Self.probeSize])],
+               positions.contains(where: { abs($0 - expected) <= 24 }) { return true }
+        }
+        return false
+    }
+
+    private func alignment(_ speech: [UInt32]) -> [Int: CharacterHit] {
+        guard !speech.isEmpty, nextPiece < book.pieces.count else { return [:] }
+        var s = 0, b = book.pieces[nextPiece].start
+        var hits: [Int: CharacterHit] = [:]
+        for anchor in anchors(speech, from: b) {
+            // Only compare the bounded neighbourhood of a distant resynchronization.
+            let lower = max(b, anchor.book - (anchor.speech - s) - 32)
+            assign(speech, s..<anchor.speech, book: lower..<anchor.book, hits: &hits)
+            for offset in 0..<Self.probeSize {
+                hits[anchor.book + offset] = CharacterHit(speech: anchor.speech + offset, exact: true)
+            }
+            s = anchor.speech + Self.probeSize
+            b = anchor.book + Self.probeSize
+        }
+        if s < speech.count && b < book.letters.count {
+            let length = min(speech.count - s, Self.blockSize)
+            let upper = min(book.letters.count, b + length + 32)
+            // The live right edge has no future anchor. Free trailing book characters
+            // must not pull the last few spoken letters into an as-yet-unread sentence.
+            let written = book.letters[b..<upper]
+            let spoken = speech[s..<s + length]
+            let end = Self.closestPrefix(spoken, in: written)
+            assign(speech, spoken.indices, book: b..<b + end, hits: &hits)
+        }
+        return hits
+    }
+
+    private static func closestPrefix(_ speech: ArraySlice<UInt32>, in book: ArraySlice<UInt32>) -> Int {
+        var previous = Array(0...book.count)
+        var current = previous
+        for (i, character) in speech.enumerated() {
+            current[0] = i + 1
+            for (j, written) in book.enumerated() {
+                current[j+1] = min(current[j] + 1, previous[j+1] + 1, previous[j] + (character == written ? 0 : 1))
+            }
+            swap(&current, &previous)
+        }
+        return previous.indices.min { l, r in
+            previous[l] == previous[r] ? abs(l - speech.count) < abs(r - speech.count) : previous[l] < previous[r]
+        } ?? 0
+    }
+
+    private func assign(_ speech: [UInt32], _ spoken: Range<Int>, book written: Range<Int>, hits: inout [Int: CharacterHit]) {
+        guard !spoken.isEmpty && !written.isEmpty else { return }
+        let difference = book.letters[written].difference(from: speech[spoken])
+        var removed = Set<Int>(), inserted = Set<Int>()
+        for change in difference {
+            switch change {
+            case let .remove(offset, _, _): removed.insert(offset)
+            case let .insert(offset, _, _): inserted.insert(offset)
+            }
+        }
+        var s = 0, b = 0
+        while s < spoken.count && b < written.count {
+            let omission = removed.contains(s), addition = inserted.contains(b)
+            if omission == addition {
+                hits[written.lowerBound + b] = CharacterHit(speech: spoken.lowerBound + s, exact: !omission)
+                s += 1
+                b += 1
+            } else if omission { s += 1 }
+            else { b += 1 }
+        }
+    }
+}
+
+private struct SpeechFragment {
+    let cue: SubtitleCue
+    let raw: [Character]
+    let letters: [SpokenLetter]
+
+    init(_ cue: SubtitleCue) {
+        self.cue = cue
+        let raw = Array(cue.text)
+        self.raw = raw
+        let runs = cue.timings ?? []
+        let hasMeasuredTime = runs.contains { !$0.isEstimated && $0.end > $0.start }
+        var letters: [SpokenLetter] = []
+        var token = 0, tokenEnd = runs.first?.text.count ?? 0
+        let duration = cue.end - cue.start
+        let units = raw.map(AlignedBookText.units)
+        let lexical = raw.indices.filter { !units[$0].isEmpty }
+        for (n, i) in lexical.enumerated() {
+            while token < runs.count && i >= tokenEnd {
+                token += 1
+                if token < runs.count { tokenEnd += runs[token].text.count }
+            }
+            let timing = token < runs.count ? runs[token] : nil
+            let clock = hasMeasuredTime ? timing : nil
+            let start = clock?.start ?? (cue.start + duration * Double(n == 0 ? 0 : i) / Double(raw.count))
+            let next = n + 1 == lexical.count ? raw.count : lexical[n + 1]
+            let end = clock?.end ?? (cue.start + duration * Double(next) / Double(raw.count))
+            let observed = clock.map { !$0.isEstimated && $0.end > $0.start } ?? false
+            for value in units[i] {
+                letters.append(SpokenLetter(value: value, cue: 0, raw: i, start: start, end: end,
+                                            observed: observed, hasToken: timing != nil))
+            }
+        }
+        self.letters = letters
+    }
+
+    func slice(_ range: Range<Int>) -> SubtitleCue? {
+        if range == letters.indices { return cue }
+        func boundary(_ index: Int) -> Int {
+            guard index < letters.count else { return raw.count }
+            if index == 0 { return 0 }
+            var at = letters[index].raw
+            while at > 0 && "「『（【〈《“‘".contains(raw[at-1]) { at -= 1 }
+            return at
+        }
+        let lo = boundary(range.lowerBound), hi = boundary(range.upperBound)
+        guard lo < hi else { return nil } // Several normalized letters may share one printed grapheme.
+        let start = lo == 0 ? cue.start : letters[range.lowerBound].start
+        var end = hi == raw.count ? cue.end : letters[range.upperBound].start
+        if end <= start { end = letters[range.upperBound - 1].end }
+        guard end > start else { return nil }
+        var offset = 0
+        let runs = cue.timings?.compactMap { run -> SpeechTiming? in
+            let text = Array(run.text)
+            defer { offset += text.count }
+            let left = max(lo - offset, 0), right = min(hi - offset, text.count)
+            return left < right ? run.fragment(String(text[left..<right])) : nil
+        }
+        return SubtitleCue(start: start, end: end, text: String(raw[lo..<hi]), timings: runs)
     }
 }
