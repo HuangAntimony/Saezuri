@@ -1,0 +1,4 @@
+/testdata/
+/.build/
+/.swiftpm/
+.DS_Store

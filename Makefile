@@ -1,0 +1,24 @@
+APP := .build/Saezuri.app
+CONFIG ?= release
+DEVELOPER := $(shell xcode-select -p)
+# Standalone Command Line Tools ship Swift Testing separately from the XCTest bundle.
+ifneq ($(wildcard $(DEVELOPER)/usr/lib/swift/host/plugins/testing/libTestingMacros.dylib),)
+TEST_FLAGS := --disable-xctest -Xswiftc -external-plugin-path -Xswiftc $(DEVELOPER)/usr/lib/swift/host/plugins/testing\#$(DEVELOPER)/usr/bin/swift-plugin-server -Xlinker -rpath -Xlinker $(DEVELOPER)/Library/Developer/Frameworks
+endif
+
+.PHONY: app run test acceptance
+app:
+	swift build -c $(CONFIG) --arch arm64 --product Saezuri
+	mkdir -p "$(APP)/Contents/MacOS"
+	cp ".build/$(CONFIG)/Saezuri" "$(APP)/Contents/MacOS/Saezuri"
+	cp App/Info.plist "$(APP)/Contents/Info.plist"
+	/usr/bin/codesign --force --sign - "$(APP)"
+
+run: app
+	open "$(APP)"
+
+test:
+	swift test $(TEST_FLAGS)
+
+acceptance: export SAEZURI_BOOK_TESTS = 1
+acceptance: test
