@@ -163,6 +163,9 @@ struct LibraryPlaybackTests {
         #expect(again.page == .library && again.audioURL == nil && !again.playerExpanded)
         #expect(again.overlay.locked && again.overlay.hideWhenPaused)
         #expect(again.overlay.style == overlay.style)
+        var progressUpdates = 0
+        let progressObservation = again.$processed.sink { if $0 > 0 { progressUpdates += 1 } }
+        defer { progressObservation.cancel() }
         again.resume(try #require(again.library.first))
         #expect(again.page == .book)
         again.setPlaying(false)
@@ -170,6 +173,11 @@ struct LibraryPlaybackTests {
         again.useImported(try #require(again.currentBook?.srt))
         again.seek(15)
         try await wait("删除原 SRT 后仍可切回") { again.cueCount == 9473 && again.caption == originalCue }
+        again.select(.speech)
+        try await wait("切换到已完成的转录") { !again.generating && again.cueCount > 0 }
+        again.useImported(try #require(again.currentBook?.epub))
+        try await wait("切回已完成的 EPUB") { !again.generating && again.cueCount == aligned }
+        #expect(progressUpdates == 0)
         let stored = try fm.contentsOfDirectory(at: store.folder, includingPropertiesForKeys: nil)
         #expect(stored.count == 2 && stored.allSatisfy { $0.pathExtension == "json" })
     }

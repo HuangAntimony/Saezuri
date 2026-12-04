@@ -5,7 +5,10 @@ import Testing
 private actor Capture {
     var cues: [SubtitleCue] = []
     var messages: [String] = []
-    func append(_ batch: [SubtitleCue]) { cues += batch }
+    var restores: [Int] = []
+    var liveUpdates = 0
+    func restore(_ cached: [SubtitleCue]) { restores.append(cached.count); cues = cached }
+    func append(_ batch: [SubtitleCue]) { liveUpdates += 1; cues += batch }
     func status(_ message: String) { messages.append(message) }
 }
 
@@ -38,17 +41,23 @@ struct GenerationCacheTests {
         await #expect(throws: CancellationError.self) { try await partial.value }
         let restored = Capture()
         try await CaptionGeneration(storage: dir).run(audio: audio, book: book, preparedBook: true,
+            onRestore: { cues, _ in await restored.restore(cues) },
             onUpdate: { batch, _ in await restored.append(batch) }, onStatus: { await restored.status($0) })
         #expect(await restored.messages.contains(String(localized: "Resuming EPUB alignment…", bundle: .module)))
         #expect(await restored.cues.map(\.text) == sentences)
+        #expect(await restored.restores.count == 1)
+        #expect(await restored.liveUpdates > 0)
 
         let renamedAudio = dir.appendingPathComponent("renamed.m4b")
         try fm.moveItem(at: audio, to: renamedAudio)
         try fm.removeItem(at: raw)
         let complete = Capture()
         try await CaptionGeneration(storage: dir).run(audio: renamedAudio, book: book, preparedBook: true,
+            onRestore: { cues, _ in await complete.restore(cues) },
             onUpdate: { batch, _ in await complete.append(batch) }, onStatus: { await complete.status($0) })
         #expect(await complete.cues == restored.cues)
+        #expect(await complete.restores == [sentences.count])
+        #expect(await complete.liveUpdates == 0)
         #expect(await complete.messages == [String(localized: "Loading matched captions…", bundle: .module)])
 
         // A revised EPUB with the same path must not use the previous alignment.
@@ -61,7 +70,10 @@ struct GenerationCacheTests {
 
         let speechOnly = Capture()
         try await CaptionGeneration(storage: dir).run(audio: renamedAudio, book: nil,
+            onRestore: { cues, _ in await speechOnly.restore(cues) },
             onUpdate: { batch, _ in await speechOnly.append(batch) }, onStatus: { _ in })
         #expect(await speechOnly.cues == speech)
+        #expect(await speechOnly.restores == [speech.count])
+        #expect(await speechOnly.liveUpdates == 0)
     }
 }

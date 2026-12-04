@@ -30,12 +30,21 @@ struct SampleBookTests {
         var speechNearQuote: [SpeechTiming] = []
         for source: URL? in [nil, epub] {
             let output = GenerationOutput()
-            try await CaptionGeneration().run(audio: audio, book: source, onUpdate: { cues, through in
+            try await CaptionGeneration().run(audio: audio, book: source, onRestore: { cues, through in
+                await output.restore(cues, through: through)
+            }, onUpdate: { cues, through in
                 await output.received(cues, through: through)
             }, onStatus: { _ in })
-            let (cues, first) = await output.summary()
+            let (cues, first, restoredThrough) = await output.summary()
             #expect(cues.count > 1_000)
-            #expect((first ?? .infinity) < duration)
+            if let first {
+                #expect(first < duration)
+            } else {
+                let through = try #require(restoredThrough)
+                // The recognition clock uses decoded audio frames. AVPlayer reports the container's duration.
+                let file = try AVAudioFile(forReading: audio)
+                #expect(abs(through * file.processingFormat.sampleRate - Double(file.length)) <= 1)
+            }
             #expect((cues.first?.start ?? .infinity) < 20)
             #expect((cues.last?.start ?? 0) > 30_900)
             #expect(zip(cues, cues.dropFirst()).allSatisfy { $0.start < $1.start })
@@ -128,11 +137,17 @@ struct SampleBookTests {
 private actor GenerationOutput {
     var cues: [SubtitleCue] = []
     var firstPublication: Double?
+    var restoredThrough: Double?
+
+    func restore(_ saved: [SubtitleCue], through: Double) {
+        cues = saved
+        restoredThrough = through
+    }
 
     func received(_ batch: [SubtitleCue], through: Double) {
         if firstPublication == nil, !batch.isEmpty { firstPublication = through }
         cues.append(contentsOf: batch)
     }
 
-    func summary() -> ([SubtitleCue], Double?) { (cues, firstPublication) }
+    func summary() -> ([SubtitleCue], Double?, Double?) { (cues, firstPublication, restoredThrough) }
 }

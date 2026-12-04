@@ -55,12 +55,17 @@ public actor CaptionGeneration {
 
     public init(storage: URL? = nil) { self.storage = storage }
 
-    public func run(audio: URL, book: URL?, preparedBook: Bool = false, onUpdate: @escaping Update, onStatus: @escaping Status) async throws {
+    /// A saved timeline is delivered in one update. Supply onRestore to distinguish it
+    /// from newly generated batches, including when resuming an unfinished job.
+    public func run(audio: URL, book: URL?, preparedBook: Bool = false, onRestore: Update? = nil,
+                    onUpdate: @escaping Update, onStatus: @escaping Status) async throws {
         files = try CaptionFiles(audio: audio, book: book, root: storage)
+        let restore = onRestore ?? onUpdate
         let saved: Alignment? = CaptionFiles.read(files?.alignment)
         if let result = saved?.output, result.complete {
             await onStatus(String(localized: "Loading matched captions…", bundle: .module))
-            try await publish(result, update: onUpdate)
+            try Task.checkCancellation()
+            await restore(result.cues, result.processed)
             return
         }
         transcript = CaptionFiles.read(files?.transcript) ?? Transcript()
@@ -75,12 +80,18 @@ public actor CaptionGeneration {
                matcher?.restore(checkpoint) == true {
                 alignment = saved
                 await onStatus(String(localized: "Resuming EPUB alignment…", bundle: .module))
-                try await publish(saved.output, update: onUpdate)
+                try Task.checkCancellation()
+                await restore(saved.output.cues, saved.output.processed)
             }
+        } else if transcript.complete || transcript.processed > 0 || !transcript.cues.isEmpty {
+            await onStatus(String(localized: "Loading transcribed captions…", bundle: .module))
+            try Task.checkCancellation()
+            await restore(transcript.cues, transcript.processed)
+            if transcript.complete { return }
         }
         defer { save() }
-        if alignment.inputCount < transcript.cues.count {
-            await onStatus(book == nil ? String(localized: "Loading transcribed captions…", bundle: .module) : String(localized: "Aligning EPUB text…", bundle: .module))
+        if book != nil, alignment.inputCount < transcript.cues.count {
+            await onStatus(String(localized: "Aligning EPUB text…", bundle: .module))
             for start in stride(from: alignment.inputCount, to: transcript.cues.count, by: 32) {
                 try Task.checkCancellation()
                 let batch = Array(transcript.cues[start..<min(start + 32, transcript.cues.count)])
@@ -89,6 +100,7 @@ public actor CaptionGeneration {
             }
         }
         if !transcript.complete {
+            try Task.checkCancellation()
             try await JapaneseTranscription.run(audioURL: audio, from: transcript.processed, onBatch: { cues, through in
                 await self.receive(cues, through: through, update: onUpdate)
             }, onStatus: onStatus)
@@ -99,15 +111,6 @@ public actor CaptionGeneration {
         try Task.checkCancellation()
         await onUpdate(map([], through: transcript.processed, final: true), transcript.processed)
         alignment.output.complete = true
-    }
-
-    private func publish(_ result: Transcript, update: Update) async throws {
-        for start in stride(from: 0, to: result.cues.count, by: 128) {
-            try Task.checkCancellation()
-            let batch = Array(result.cues[start..<min(start + 128, result.cues.count)])
-            await update(batch, batch.last?.end ?? 0)
-        }
-        await update([], result.processed)
     }
 
     private func map(_ cues: [SubtitleCue], through: Double, final: Bool = false) -> [SubtitleCue] {

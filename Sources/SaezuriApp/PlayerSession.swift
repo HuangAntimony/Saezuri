@@ -297,7 +297,9 @@ final class PlayerSession: ObservableObject {
                 case .speech, .epub:
                     let book: URL?
                     if case .epub(let url) = ready { book = url } else { book = nil }
-                    try await CaptionGeneration().run(audio: audioURL, book: book, preparedBook: true, onUpdate: { [weak self] batch, through in
+                    try await CaptionGeneration().run(audio: audioURL, book: book, preparedBook: true, onRestore: { [weak self] cues, _ in
+                        await self?.add(cues, through: nil, id: id)
+                    }, onUpdate: { [weak self] batch, through in
                         await self?.add(batch, through: through, id: id)
                     }, onStatus: { [weak self] message in
                         await self?.setStatus(message, id: id)
@@ -349,12 +351,12 @@ final class PlayerSession: ObservableObject {
         history.save(library[0])
     }
 
-    private func add(_ batch: [SubtitleCue], through: Double, id: UUID) {
+    private func add(_ batch: [SubtitleCue], through: Double?, id: UUID) {
         guard id == generationID else { return }
         let wasEmpty = timeline.cues.isEmpty
         timeline.append(batch)
         cueCount = timeline.cues.count
-        processed = through
+        if let through { processed = through }
         updateCaption()
         if wasEmpty && cueCount > 0 { syncNowPlaying() }
     }
