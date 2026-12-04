@@ -172,6 +172,7 @@ final class PlayerSession: ObservableObject {
         let sameBook = currentBook?.id == book.id
         open([url])
         if sameBook { setPlaying(true) }
+        showBook()
     }
 
     func useImported(_ companion: ImportedCompanion) { select(companion.source(in: store)) }

@@ -90,7 +90,7 @@ struct LibraryPlaybackTests {
         #expect(session.page == .book && !session.playing)
         session.showLibrary()
         session.resume(try #require(session.currentBook))
-        try await wait("在书库点选暂停中的书目继续播放") { session.page == .library && session.playing }
+        try await wait("点选暂停中的书目后展开并继续播放") { session.page == .book && session.playing }
         session.setPlaying(false)
         menu.performActionForItem(at: menu.indexOfItem(withTitle: "锁定字幕窗口"))
         #expect(!overlay.locked && !panel.ignoresMouseEvents)
@@ -163,6 +163,7 @@ struct LibraryPlaybackTests {
         #expect(again.overlay.locked && again.overlay.hideWhenPaused)
         #expect(again.overlay.style == overlay.style)
         again.resume(try #require(again.library.first))
+        #expect(again.page == .book)
         again.setPlaying(false)
         try await wait("重启恢复") { again.cueCount == aligned && abs(again.player.currentTime().seconds - 123.4) < 0.08 }
         again.useImported(try #require(again.currentBook?.srt))

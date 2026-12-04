@@ -26,7 +26,11 @@ struct SubtitleSettingsView: View {
                         ForEach(families, id: \.self) { Text($0).tag($0) }
                     }
                     HStack {
-                        Slider(value: binding(\.size), in: 14...80, step: 1) { Text("字号") }
+                        Slider(value: Binding(get: { overlay.style.size }, set: { value in
+                            let size = value.rounded()
+                            if size != overlay.style.size { overlay.style.size = size }
+                        }), in: 14...80) { Text("字号") }
+                            .accessibilityValue("\(Int(overlay.style.size)) 磅")
                         Text("\(Int(overlay.style.size))").monospacedDigit()
                     }
                     ColorPicker("字幕颜色", selection: Binding(get: { Color(nsColor: overlay.style.color) }, set: { color in

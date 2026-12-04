@@ -131,10 +131,10 @@ struct PlayerView: View {
                 BookCover(file: session.currentBook?.coverFile, width: 42, height: 44)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(session.title).font(.headline).lineLimit(1)
-                    Text(Self.clock(adjusting ? scrub : session.position) + " / " + Self.clock(session.duration))
+                    Text(Self.clock(session.position) + " / " + Self.clock(session.duration))
                         .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                 }
-                Spacer(minLength: 160)
+                Spacer(minLength: 48)
                 Image(systemName: "chevron.up").font(.headline).foregroundStyle(.secondary)
             }
             .padding(.leading, 12).padding(.trailing, 20).padding(.vertical, 7)
@@ -145,10 +145,7 @@ struct PlayerView: View {
         .accessibilityIdentifier("expand-player")
         .help("展开正在播放")
         .overlay(alignment: .trailing) {
-            HStack(spacing: 12) {
-                seekSlider.frame(width: 96).controlSize(.small)
-                playPauseButton
-            }.padding(.trailing, 48)
+            playPauseButton.padding(.trailing, 48)
         }
         .glassEffect(.regular, in: .capsule)
     }
