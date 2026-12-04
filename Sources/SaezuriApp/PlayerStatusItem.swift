@@ -14,7 +14,7 @@ enum BluebirdIcon {
 }
 
 @MainActor
-final class PlayerStatusItem: NSObject, NSMenuDelegate {
+final class PlayerStatusItem: NSObject, NSMenuDelegate, NSMenuItemValidation {
     let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private let session: PlayerSession
     private let showPlayer: () -> Void
@@ -40,6 +40,15 @@ final class PlayerStatusItem: NSObject, NSMenuDelegate {
         action(String(localized: "Open Library", bundle: .module), #selector(showLibrary), in: menu)
         action(String(localized: "Open Files…", bundle: .module), #selector(openFiles), in: menu)
         menu.addItem(.separator())
+        if let failure = session.liveFailure {
+            menu.addItem(withTitle: failure, action: nil, keyEquivalent: "")
+        }
+        let listening = session.liveCaptions != nil
+        action(listening ? String(localized: "Stop Live Captions", bundle: .module) : String(localized: "Start Live Captions", bundle: .module),
+               #selector(toggleLiveCaptions), in: menu)
+        if listening {
+            action(String(localized: "Show Live Transcript", bundle: .module), #selector(showLive), in: menu)
+        }
         if session.audioURL != nil {
             action(session.title, #selector(show), in: menu)
             action(session.playing ? String(localized: "Pause", bundle: .module) : String(localized: "Play", bundle: .module), #selector(togglePlayback), in: menu)
@@ -69,6 +78,10 @@ final class PlayerStatusItem: NSObject, NSMenuDelegate {
         return entry
     }
 
+    @objc private func toggleLiveCaptions() {
+        if session.liveCaptions == nil { session.startLiveCaptions() } else { session.stopLiveCaptions() }
+    }
+    @objc private func showLive() { session.showLiveCaptions(); showPlayer() }
     @objc private func togglePlayback() { session.setPlaying(!session.playing) }
     @objc private func show() { session.showBook(); showPlayer() }
     @objc private func showLibrary() { session.showLibrary(); showPlayer() }
@@ -79,6 +92,9 @@ final class PlayerStatusItem: NSObject, NSMenuDelegate {
     }
     @objc private func showCaptions() { session.overlay.toggle() }
     @objc private func lock() { session.overlay.locked.toggle() }
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        item.action != #selector(autoHide) || session.liveCaptions == nil
+    }
     @objc private func autoHide() { session.overlay.hideWhenPaused.toggle() }
     @objc private func changeRate(_ sender: NSMenuItem) {
         if let rate = sender.representedObject as? Double { session.setRate(rate) }

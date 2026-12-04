@@ -13,6 +13,13 @@ struct SubtitleSettingsView: View {
                 Section(String(localized: "Caption Window", bundle: .module)) {
                     Toggle(String(localized: "Lock Caption Window", bundle: .module), isOn: $overlay.locked)
                     Toggle(String(localized: "Hide Captions When Paused", bundle: .module), isOn: $overlay.hideWhenPaused)
+                        .disabled(overlay.liveMode)
+                }
+                Section(String(localized: "Live Captions", bundle: .module)) {
+                    Toggle(String(localized: "Automatically Clear the Last Caption", bundle: .module), isOn: $overlay.autoClearLive)
+                    TextField(String(localized: "Clear after (seconds)", bundle: .module),
+                              value: Binding(get: { overlay.liveClearSeconds }, set: overlay.setLiveClearSeconds), format: .number)
+                        .disabled(!overlay.autoClearLive)
                 }
                 Section(String(localized: "Text", bundle: .module)) {
                     Picker(String(localized: "Orientation", bundle: .module), selection: binding(\.vertical)) {

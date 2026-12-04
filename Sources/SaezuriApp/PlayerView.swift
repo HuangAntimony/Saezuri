@@ -47,7 +47,7 @@ struct PlayerView: View {
                         .transition(reduceMotion ? .opacity : .move(edge: .bottom))
                         .zIndex(1)
                 }
-                if session.audioURL != nil {
+                if session.audioURL != nil && session.page != .live {
                     // Keep one image mounted while the two player layouts exchange the active slot.
                     BookCover(file: session.currentBook?.coverFile)
                         .id(session.currentBook?.id)
@@ -55,6 +55,11 @@ struct PlayerView: View {
                         .matchedGeometryEffect(id: "playerCover", in: artworkLayout, isSource: false)
                         .allowsHitTesting(false)
                         .zIndex(1.5)
+                }
+                if session.page == .live, let live = session.liveCaptions {
+                    LiveCaptionView(live: live, library: session.showLibrary, settings: session.showSettings,
+                                    stop: session.stopLiveCaptions)
+                        .background(canvas).zIndex(2)
                 }
                 if session.page == .settings {
                     VStack(spacing: 8) {
@@ -77,12 +82,15 @@ struct PlayerView: View {
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: session.page)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if let error = session.errorMessage {
+            if let error = session.liveFailure ?? session.errorMessage {
                 HStack(alignment: .firstTextBaseline) {
                     Image(systemName: "exclamationmark.circle")
                     Text(error).font(.callout).textSelection(.enabled)
                     Spacer()
-                    Button { session.errorMessage = nil } label: { Image(systemName: "xmark") }
+                    if session.liveFailure != nil {
+                        Button(String(localized: "Retry", bundle: .module), action: session.startLiveCaptions)
+                    }
+                    Button { session.dismissError() } label: { Image(systemName: "xmark") }
                         .buttonStyle(.plain).accessibilityLabel(String(localized: "Dismiss Error", bundle: .module))
                 }.foregroundStyle(.red).padding(10)
             }
@@ -115,6 +123,15 @@ struct PlayerView: View {
                     .buttonStyle(.glass).buttonBorderShape(.capsule).help(String(localized: "Open Files…  ⌘O", bundle: .module))
                 settingsButton
             }
+            HStack {
+                if session.liveCaptions != nil {
+                    Button(String(localized: "Live Captions", bundle: .module), systemImage: "waveform", action: session.showLiveCaptions)
+                    Button(String(localized: "Stop Live Captions", bundle: .module), action: session.stopLiveCaptions)
+                } else {
+                    Button(String(localized: "Start Live Captions", bundle: .module), systemImage: "waveform", action: session.startLiveCaptions)
+                        .accessibilityIdentifier("start-live-captions")
+                }
+            }.buttonStyle(.glass)
             if session.library.isEmpty {
                 ContentUnavailableView {
                     Label(String(localized: "No Audiobooks", bundle: .module), systemImage: "books.vertical")

@@ -2,7 +2,7 @@
 
 [简体中文](README.zh-CN.md)
 
-Play M4B audiobooks on your Mac with synchronized Japanese captions that float above other apps. Requires Apple silicon and macOS 26 or later.
+Read floating Japanese captions for M4B audiobooks, podcasts, and videos on your Mac. Requires Apple silicon and macOS 26 or later.
 
 Download `Saezuri-macOS-arm64.zip` from the newest build on the [Releases page](https://github.com/HuangAntimony/Saezuri/releases).
 
@@ -24,6 +24,12 @@ The interface follows your macOS preferred languages. Saezuri supports English a
 - Choose just an M4B and Saezuri generates Japanese captions from the beginning of the book while you listen. On first use, macOS may need to download its Japanese speech recognition model.
 - Choose an M4B and an EPUB to see the original book text aligned with the narration. Captions stay blank during announcements and narration that do not appear in the EPUB. Switch to **Japanese Transcription** to read those passages.
 - Drag an M4B onto the bluebird icon in the menu bar to switch books. Drop an SRT or EPUB onto the same icon to import a caption source for the current book. You can also drop the caption file first and then open the M4B.
+
+## Live captions for other apps
+
+Choose **Start Live Captions** in the library or the bluebird menu, then play Japanese audio in another app. Allow system audio recording when macOS asks. Saezuri listens to apps on the default output device and uses the on-device Japanese speech model. Close the main window to keep watching, or choose **Show Live Transcript** from the bluebird menu to review the current session.
+
+Starting live captions pauses your audiobook. Stopping clears the session transcript and leaves the book paused at its saved position. The **Live Captions** settings control how long a finished caption stays on screen (5 seconds by default). Turn off automatic clearing to keep it until the next line. **Hide Captions When Paused** applies only to audiobooks.
 
 ## Library and local data
 

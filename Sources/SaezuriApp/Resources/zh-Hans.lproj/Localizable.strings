@@ -74,3 +74,14 @@
 "Waiting for captions…" = "等待字幕…";
 "Window" = "窗口";
 "⌥⌘L Is Already in Use" = "⌥⌘L 已被占用";
+"Preparing live captions…" = "正在准备实时字幕…";
+"Live Captions" = "实时字幕";
+"Start Live Captions" = "开始实时字幕";
+"Stop Live Captions" = "停止实时字幕";
+"Show Live Transcript" = "显示本次转录";
+"Stop" = "停止";
+"Back to Latest" = "回到最新字幕";
+"Retry" = "重试";
+"Automatically Clear the Last Caption" = "自动清空上一句字幕";
+"Clear after (seconds)" = "清空延迟（秒）";
+"Play audio in another app. Allow Saezuri to record system audio when prompted." = "请在其他应用中播放音频，并在系统提示时允许 Saezuri 录制系统音频。";

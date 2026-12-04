@@ -6,10 +6,11 @@ import SaezuriCore
 import Testing
 @testable import SaezuriApp
 
-@Suite(.enabled(if: ProcessInfo.processInfo.environment["SAEZURI_BOOK_TESTS"] == "1"))
+@Suite(.serialized)
 @MainActor
 struct LibraryPlaybackTests {
-    @Test func statusItemImportsLibraryResumeAndOverlay() async throws {
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["SAEZURI_BOOK_TESTS"] == "1"))
+    func statusItemImportsLibraryResumeAndOverlay() async throws {
         _ = NSApplication.shared
         let fm = FileManager.default
         let tmp = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -28,7 +29,14 @@ struct LibraryPlaybackTests {
         defer { prefs.removePersistentDomain(forName: suite) }
         let store = CompanionStore(folder: tmp.appendingPathComponent("data"))
         let overlay = CaptionOverlay(defaults: prefs)
-        let session = PlayerSession(overlay: overlay, defaults: prefs, store: store)
+        let session = PlayerSession(overlay: overlay, defaults: prefs, store: store) { _, status in
+            await status("test listening")
+            do { try await Task.sleep(for: .seconds(60)) } catch {
+                // Real tap teardown may still be stopping the device after cancellation.
+                await Task.detached { try? await Task.sleep(for: .milliseconds(150)) }.value
+                throw error
+            }
+        }
         var closed = false
         defer { if !closed { session.stop() } }
         session.player.isMuted = true
@@ -58,6 +66,20 @@ struct LibraryPlaybackTests {
         try await wait("SRT、封面和播放时长") {
             session.cueCount == 9473 && session.currentBook?.coverFile != nil && session.duration > 30000
         }
+        let firstBook = try #require(session.currentBook?.id)
+        session.startLiveCaptions()
+        try await wait("实时模式启动") { session.liveCaptions?.status == "test listening" }
+        let pausedPosition = session.position
+        #expect(!session.playing && session.page == .live)
+        #expect(MPNowPlayingInfoCenter.default().nowPlayingInfo == nil)
+        session.stopLiveCaptions()
+        #expect(!session.playing && session.currentBook?.id == firstBook)
+        #expect(abs(session.position - pausedPosition) < 0.1 && session.cueCount == 9473)
+        session.startLiveCaptions()
+        try await wait("第二次监听启动") { session.liveCaptions?.status == "test listening" }
+        session.setPlaying(true)
+        #expect(session.player.rate == 0)
+        try await wait("主动播放有声书退出实时模式") { session.liveCaptions == nil && session.playing }
         session.setPlaying(false)
         #expect(session.page == .library && !session.playerExpanded)
         session.showBook()
@@ -133,6 +155,9 @@ struct LibraryPlaybackTests {
         #expect(send([epub]))
         try await wait("EPUB 导入") { session.currentBook?.epub != nil }
         deletion.cancel()
+        session.startLiveCaptions()
+        try await wait("导入 EPUB 后切入实时字幕") { session.liveCaptions?.status == "test listening" }
+        session.stopLiveCaptions()
         #expect(!fm.fileExists(atPath: epub.path))
         try await wait("EPUB 匹配", seconds: 1600) { !session.generating }
         try #require(session.errorMessage == nil && session.cueCount > 1000)

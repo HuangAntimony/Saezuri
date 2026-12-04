@@ -110,9 +110,9 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         switch item.action {
         case #selector(togglePlayback):
-            return session.audioURL != nil && session.page != .settings && window.attachedSheet == nil
-        case #selector(previousSentence): return session.canGoBack
-        case #selector(nextSentence): return session.canGoForward
+            return session.audioURL != nil && session.page != .live && session.page != .settings && window.attachedSheet == nil
+        case #selector(previousSentence): return session.liveCaptions == nil && session.canGoBack
+        case #selector(nextSentence): return session.liveCaptions == nil && session.canGoForward
         case #selector(showNowPlaying): return session.audioURL != nil
         default: return true
         }

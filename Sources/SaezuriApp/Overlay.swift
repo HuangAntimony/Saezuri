@@ -51,7 +51,27 @@ final class CaptionOverlay: ObservableObject {
     @Published private(set) var shown = true
     private let window: NSPanel
     private let canvas = CaptionCanvas()
-    private var caption = ""
+    private(set) var caption = ""
+    @Published private(set) var liveMode = false
+    @Published var autoClearLive: Bool {
+        didSet {
+            defaults.set(autoClearLive, forKey: "autoClearLive")
+            scheduleLiveClear()
+        }
+    }
+    @Published private(set) var liveClearSeconds: Int
+    func setLiveClearSeconds(_ seconds: Int) {
+        guard seconds > 0 else { return }
+        liveClearSeconds = seconds
+        defaults.set(seconds, forKey: "liveClearSeconds")
+        scheduleLiveClear()
+    }
+    private var finalizedAt: ContinuousClock.Instant?
+    private var clearTask: Task<Void, Never>?
+    var shouldDisplay: Bool {
+        shown && (liveMode || !hideWhenPaused || playing) && (!caption.isEmpty || ((liveMode || loaded) && !locked))
+    }
+
     private var loaded = false
     private var playing = false
     private var screenObserver: NSObjectProtocol?
@@ -66,6 +86,9 @@ final class CaptionOverlay: ObservableObject {
             .flatMap { try? JSONDecoder().decode(CaptionStyle.self, from: $0) } ?? CaptionStyle()
         locked = defaults.object(forKey: "overlayLocked") as? Bool ?? true
         hideWhenPaused = defaults.bool(forKey: "hideWhenPaused")
+        autoClearLive = defaults.object(forKey: "autoClearLive") as? Bool ?? true
+        let seconds = defaults.integer(forKey: "liveClearSeconds")
+        liveClearSeconds = seconds > 0 ? seconds : 5
         window = CaptionPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
                          backing: .buffered, defer: false)
         window.title = String(localized: "Saezuri Captions", bundle: .module)
@@ -91,6 +114,33 @@ final class CaptionOverlay: ObservableObject {
         guard text != caption else { return }
         caption = text
         refresh()
+    }
+
+    func setLiveMode(_ active: Bool) {
+        clearTask?.cancel()
+        finalizedAt = nil
+        liveMode = active
+        caption = ""
+        refresh()
+    }
+
+    func showLiveCaption(_ text: String, isFinal: Bool) {
+        guard liveMode else { return }
+        setCaption(text)
+        finalizedAt = isFinal && !text.isEmpty ? .now : nil
+        scheduleLiveClear()
+    }
+
+    private func scheduleLiveClear() {
+        clearTask?.cancel()
+        guard liveMode, autoClearLive, let finalizedAt else { return }
+        let deadline = finalizedAt.advanced(by: .seconds(liveClearSeconds))
+        clearTask = Task { [weak self] in
+            do { try await Task.sleep(until: deadline, clock: .continuous) } catch { return }
+            guard !Task.isCancelled else { return }
+            self?.finalizedAt = nil
+            self?.setCaption("")
+        }
     }
 
     func toggle() {
@@ -141,7 +191,7 @@ final class CaptionOverlay: ObservableObject {
     }
 
     func refresh() {
-        guard shown, !(hideWhenPaused && !playing), !caption.isEmpty || (loaded && !locked),
+        guard shouldDisplay,
               let screen = NSScreen.screens.first(where: { $0.displayID == style.displayID })
                 ?? NSApp.mainWindow?.screen ?? NSScreen.main else {
             canvas.endInteraction()
@@ -163,6 +213,7 @@ final class CaptionOverlay: ObservableObject {
     }
 
     func stop() {
+        clearTask?.cancel()
         canvas.endInteraction()
         if let hotKey { UnregisterEventHotKey(hotKey) }
         if let hotKeyHandler { RemoveEventHandler(hotKeyHandler) }
