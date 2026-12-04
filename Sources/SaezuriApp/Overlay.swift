@@ -15,6 +15,15 @@ struct CaptionStyle: Codable, Equatable {
     var displayID: UInt32?
 
     var color: NSColor { NSColor(srgbRed: red, green: green, blue: blue, alpha: 1) }
+
+    mutating func restoreDefaultTextAppearance() {
+        let defaults = CaptionStyle()
+        fontName = defaults.fontName
+        size = defaults.size
+        red = defaults.red
+        green = defaults.green
+        blue = defaults.blue
+    }
 }
 
 @MainActor
@@ -213,7 +222,6 @@ final class CaptionCanvas: NSView {
     }
     private var tracking: NSTrackingArea?
     private var pointerInside = false
-    private var pointerY: CGFloat = 0
     private(set) var hoveredEdge: NSCursor.FrameResizePosition? {
         didSet { if oldValue != hoveredEdge { needsDisplay = true } }
     }
@@ -261,9 +269,6 @@ final class CaptionCanvas: NSView {
         pointerInside = true
         let point = convert(event.locationInWindow, from: nil)
         hoveredEdge = handles.first { $0.1.contains(point) }?.0
-        let y = point.y.rounded()
-        if y != pointerY, hoveredEdge == .left || hoveredEdge == .right { needsDisplay = true }
-        pointerY = y
         if let hoveredEdge { NSCursor.frameResize(position: hoveredEdge, directions: .all).set() }
         else { NSCursor.openHand.set() }
     }
@@ -420,19 +425,6 @@ final class CaptionCanvas: NSView {
         switch edge {
         case .left, .right:
             line(CGPoint(x: x, y: r.minY + 7), CGPoint(x: x, y: r.maxY - 7), width: 3)
-            // A background app's requested system cursor may be overridden by the front app.
-            // Keep a width cue on the active grip as well.
-            let badgeY = min(r.maxY - 16, max(r.minY, pointerY - 8))
-            let badge = CGRect(x: left ? x + 14 : x - 36, y: badgeY, width: 22, height: 16)
-            NSColor.black.withAlphaComponent(0.8).setFill()
-            NSBezierPath(roundedRect: badge, xRadius: 7, yRadius: 7).fill()
-            NSColor.white.setStroke()
-            let a = CGPoint(x: badge.minX + 5, y: badge.midY), b = CGPoint(x: badge.maxX - 5, y: badge.midY)
-            line(a, b, width: 1.5)
-            for dy: CGFloat in [-3, 3] {
-                line(a, CGPoint(x: a.x + 3, y: a.y + dy), width: 1.5)
-                line(b, CGPoint(x: b.x - 3, y: b.y + dy), width: 1.5)
-            }
         case .top, .bottom:
             line(CGPoint(x: r.minX + 7, y: y), CGPoint(x: r.maxX - 7, y: y), width: 3)
         default:

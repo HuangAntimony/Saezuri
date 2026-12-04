@@ -41,17 +41,14 @@ struct SubtitleSettingsView: View {
                         }
                     }), supportsOpacity: false)
                 }
-                Section(String(localized: "Size and Position", bundle: .module)) {
-                    Slider(value: binding(\.lineFraction), in: 0.01...1) { Text(overlay.style.vertical ? String(localized: "Column Height", bundle: .module) : String(localized: "Line Width", bundle: .module)) }
-                    Slider(value: binding(\.horizontalPosition), in: 0...1) { Text(String(localized: "Horizontal Position", bundle: .module)) }
-                    Slider(value: binding(\.verticalPosition), in: 0...1) { Text(String(localized: "Vertical Position", bundle: .module)) }
-                }
             }.formStyle(.grouped).scrollContentBackground(.hidden)
             Divider()
             HStack {
                 Text(overlay.shortcutAvailable ? String(localized: "Show/Hide Captions  ⌥⌘L", bundle: .module) : String(localized: "⌥⌘L Is Already in Use", bundle: .module)).foregroundStyle(.secondary)
                 Spacer()
-                Button(String(localized: "Restore Default Appearance", bundle: .module)) { overlay.style = CaptionStyle() }
+                Button(String(localized: "Restore Default Appearance", bundle: .module)) {
+                    overlay.style.restoreDefaultTextAppearance()
+                }
             }.font(.caption).padding(.horizontal, 20).padding(.vertical, 10)
         }
     }
