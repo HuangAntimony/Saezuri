@@ -122,7 +122,8 @@ struct PlayerView: View {
                     Text(String(localized: "Open or drop an M4B file. You can also include an SRT or EPUB.", bundle: .module))
                 }
             } else {
-                LibraryView(books: session.library, selection: session.currentBook?.id, resume: session.resume)
+                LibraryView(books: session.library, selection: session.currentBook?.id,
+                            playbackPosition: session.position, playbackDuration: session.duration, resume: session.resume)
             }
             if session.audioURL == nil, !session.status.isEmpty {
                 Text(session.status).font(.callout).foregroundStyle(.secondary)

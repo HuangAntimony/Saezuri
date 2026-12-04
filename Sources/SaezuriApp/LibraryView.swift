@@ -3,6 +3,8 @@ import SwiftUI
 struct LibraryView: View {
     let books: [LibraryBook]
     let selection: String?
+    let playbackPosition: Double
+    let playbackDuration: Double
     let resume: (LibraryBook) -> Void
 
     var body: some View {
@@ -10,6 +12,8 @@ struct LibraryView: View {
             LazyVStack(alignment: .leading, spacing: 0) {
                 ForEach(books) { book in
                     let selected = book.id == selection
+                    let seconds = selected ? playbackPosition : book.seconds
+                    let duration = selected && playbackDuration > 0 ? playbackDuration : book.duration
                     Button { resume(book) } label: {
                         HStack(spacing: 16) {
                             BookCover(file: book.coverFile)
@@ -26,11 +30,11 @@ struct LibraryView: View {
                                 Image(systemName: "waveform").foregroundStyle(.tint)
                                     .accessibilityLabel(String(localized: "Current Audiobook", bundle: .module))
                             }
-                            if book.duration > 0 {
+                            if duration > 0 {
                                 VStack(alignment: .trailing, spacing: 6) {
-                                    Text(PlayerView.clock(book.seconds) + " / " + PlayerView.clock(book.duration))
+                                    Text(PlayerView.clock(seconds) + " / " + PlayerView.clock(duration))
                                         .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                                    ProgressView(value: min(book.seconds, book.duration), total: book.duration)
+                                    ProgressView(value: min(seconds, duration), total: duration)
                                         .progressViewStyle(.linear).frame(width: 88).accessibilityHidden(true)
                                 }
                             }
