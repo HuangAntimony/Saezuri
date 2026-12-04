@@ -26,24 +26,35 @@ struct PlayerView: View {
     @ObservedObject var overlay: CaptionOverlay
     @ViewState private var adjusting = false
     @ViewState private var scrub = 0.0
+    @Namespace private var artworkLayout
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var canvas: Color { Color(nsColor: .windowBackgroundColor) }
 
     var body: some View {
         GeometryReader { geometry in
+            let wide = geometry.size.width >= 670 && geometry.size.height >= 405
             ZStack {
                 libraryPage
                     .disabled(session.page != .library)
                     .allowsHitTesting(session.page == .library)
                     .accessibilityHidden(session.page != .library)
                 if session.playerExpanded {
-                    nowPlaying(size: geometry.size)
+                    nowPlaying(size: geometry.size, wide: wide)
                         .background(canvas)
                         .disabled(session.page != .book)
                         .allowsHitTesting(session.page == .book)
                         .accessibilityHidden(session.page != .book)
                         .transition(reduceMotion ? .opacity : .move(edge: .bottom))
                         .zIndex(1)
+                }
+                if session.audioURL != nil {
+                    // Keep one image mounted while the two player layouts exchange the active slot.
+                    BookCover(file: session.currentBook?.coverFile)
+                        .id(session.currentBook?.id)
+                        .shadow(color: .black.opacity(wide && session.playerExpanded ? 0.13 : 0), radius: 8, y: 3)
+                        .matchedGeometryEffect(id: "playerCover", in: artworkLayout, isSource: false)
+                        .allowsHitTesting(false)
+                        .zIndex(1.5)
                 }
                 if session.page == .settings {
                     VStack(spacing: 8) {
@@ -128,7 +139,7 @@ struct PlayerView: View {
     private var miniPlayer: some View {
         Button(action: session.showBook) {
             HStack(spacing: 12) {
-                BookCover(file: session.currentBook?.coverFile, width: 42, height: 44)
+                coverSlot(width: 42, height: 44, expanded: false)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(session.title).font(.headline).lineLimit(1)
                     Text(Self.clock(session.position) + " / " + Self.clock(session.duration))
@@ -150,8 +161,7 @@ struct PlayerView: View {
         .glassEffect(.regular, in: .capsule)
     }
 
-    private func nowPlaying(size: CGSize) -> some View {
-        let wide = size.width >= 670 && size.height >= 405
+    private func nowPlaying(size: CGSize, wide: Bool) -> some View {
         let artSize = min(214, max(132, size.height * 0.39))
         return VStack(spacing: size.height < 410 ? 6 : 14) {
             HStack {
@@ -165,8 +175,7 @@ struct PlayerView: View {
             if wide {
                 HStack(spacing: 26) {
                     VStack(spacing: 16) {
-                        BookCover(file: session.currentBook?.coverFile, width: artSize, height: artSize)
-                            .shadow(color: .black.opacity(0.13), radius: 8, y: 3)
+                        coverSlot(width: artSize, height: artSize, expanded: true)
                         bookTitle(alignment: .center)
                     }
                     .frame(width: min(size.width * 0.32, 290))
@@ -175,7 +184,7 @@ struct PlayerView: View {
                 }
             } else {
                 HStack(spacing: 12) {
-                    BookCover(file: session.currentBook?.coverFile, width: 46, height: 48)
+                    coverSlot(width: 46, height: 48, expanded: true)
                     bookTitle(alignment: .leading)
                     Spacer()
                 }
@@ -186,6 +195,17 @@ struct PlayerView: View {
         .padding(.horizontal, wide ? 24 : 14)
         .padding(.top, 8).padding(.bottom, 12)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func coverSlot(width: CGFloat, height: CGFloat, expanded: Bool) -> some View {
+        Color.clear
+            .frame(width: width, height: height)
+            .overlay {
+                if expanded == session.playerExpanded {
+                    Color.clear.matchedGeometryEffect(id: "playerCover", in: artworkLayout)
+                }
+            }
+            .accessibilityHidden(true)
     }
 
     private func bookTitle(alignment: HorizontalAlignment) -> some View {
