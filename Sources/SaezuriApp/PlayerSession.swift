@@ -329,14 +329,20 @@ final class PlayerSession: ObservableObject {
 
     private func prepare(_ choice: CaptionSource, id: UUID) async throws -> ImportedCompanion? {
         let url: URL
+        let stored: ImportedCompanion?
         switch choice {
         case .speech: return nil
-        case .srt(let file), .epub(let file): url = file
+        case .srt(let file):
+            url = file
+            stored = currentBook?.srt
+        case .epub(let file):
+            url = file
+            stored = currentBook?.epub
         }
-        if let stored = [currentBook?.srt, currentBook?.epub].compactMap({ $0 })
-            .first(where: { $0.source(in: store) == choice }) { return stored }
-        let store = self.store
-        let imported = try await Task.detached(priority: .userInitiated) { try store.importFile(url) }.value
+        if let stored, stored.source(in: store) == choice { return stored }
+        let imported = try await Task.detached(priority: .userInitiated) { [store] in
+            try store.importFile(url)
+        }.value
         try Task.checkCancellation()
         guard generationID == id else { throw CancellationError() }
         attach(imported)
