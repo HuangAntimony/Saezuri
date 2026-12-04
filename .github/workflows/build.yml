@@ -1,0 +1,33 @@
+name: Build Saezuri
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-26
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Build Saezuri.app
+        run: make app CONFIG=release
+
+      - name: Package app
+        run: /usr/bin/ditto -c -k --sequesterRsrc --keepParent .build/Saezuri.app "$RUNNER_TEMP/Saezuri-macOS-arm64.zip"
+
+      - name: Upload ZIP
+        uses: actions/upload-artifact@v7
+        with:
+          # Match the ZIP filename so a rerun can replace the artifact.
+          name: Saezuri-macOS-arm64.zip
+          path: ${{ runner.temp }}/Saezuri-macOS-arm64.zip
+          archive: false
+          if-no-files-found: error
+          overwrite: true
