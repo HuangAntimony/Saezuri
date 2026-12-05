@@ -1,1 +1,2 @@
-"NSSpeechRecognitionUsageDescription" = "Saezuri 使用本机日语语音识别为有声书生成字幕。";
+"NSSpeechRecognitionUsageDescription" = "Saezuri 使用本机日语语音识别生成有声书字幕和实时字幕。";
+"NSAudioCaptureUsageDescription" = "Saezuri 采集其他应用播放的声音以显示实时日语字幕。";

@@ -14,6 +14,39 @@ public enum JapaneseTranscription {
         }
     }
 
+    static func makeRecognizer(live: Bool, onStatus: @escaping @Sendable (String) async -> Void) async throws -> SpeechTranscriber {
+        guard let locale = await SpeechTranscriber.supportedLocales.first(where: {
+            $0.language.languageCode?.identifier == "ja"
+        }) else { throw Failure.unavailable }
+        let recognizer = SpeechTranscriber(locale: locale, transcriptionOptions: [],
+                                           reportingOptions: live ? [.volatileResults] : [], attributeOptions: [.audioTimeRange])
+        try Task.checkCancellation()
+        _ = try await AssetInventory.reserve(locale: locale)
+        if let install = try await AssetInventory.assetInstallationRequest(supporting: [recognizer]) {
+            await onStatus(String(localized: "Downloading the Japanese speech recognition model…", bundle: .module))
+            try await install.downloadAndInstall()
+        }
+
+        try Task.checkCancellation()
+        return recognizer
+    }
+
+    static func timings(for result: SpeechTranscriber.Result, offset: Double = 0, duration: Double = .infinity) -> [SpeechTiming] {
+        var runs: [SpeechTiming] = []
+        var previousEnd = offset + result.range.start.seconds
+        for run in result.text.runs {
+            let range = run.audioTimeRange.flatMap {
+                $0.isValid && $0.start.isNumeric && $0.end.isNumeric ? $0 : nil
+            }
+            let start = range.map { offset + $0.start.seconds } ?? previousEnd
+            let end = range.map { offset + $0.end.seconds } ?? start
+            runs.append(SpeechTiming(start: start, end: end, text: String(result.text.characters[run.range]),
+                                     isEstimated: range == nil))
+            previousEnd = min(duration, end)
+        }
+        return runs
+    }
+
     public static func run(
         audioURL: URL, from: Double = 0,
         onBatch: @escaping @Sendable ([SubtitleCue], Double) async -> Void,
@@ -27,19 +60,7 @@ public enum JapaneseTranscription {
         let firstFrame = AVAudioFramePosition(from * sampleRate)
         file.framePosition = firstFrame
         let offset = Double(firstFrame) / sampleRate
-        guard let locale = await SpeechTranscriber.supportedLocales.first(where: {
-            $0.language.languageCode?.identifier == "ja"
-        }) else { throw Failure.unavailable }
-        let recognizer = SpeechTranscriber(locale: locale, transcriptionOptions: [],
-                                           reportingOptions: [], attributeOptions: [.audioTimeRange])
-        try Task.checkCancellation()
-        _ = try await AssetInventory.reserve(locale: locale)
-        if let install = try await AssetInventory.assetInstallationRequest(supporting: [recognizer]) {
-            await onStatus(String(localized: "Downloading the Japanese speech recognition model…", bundle: .module))
-            try await install.downloadAndInstall()
-        }
-
-        try Task.checkCancellation()
+        let recognizer = try await makeRecognizer(live: false, onStatus: onStatus)
         await onStatus(String(localized: "Transcribing Japanese narration…", bundle: .module))
         let analyzer = SpeechAnalyzer(modules: [recognizer])
         try await withTaskCancellationHandler {
@@ -49,18 +70,7 @@ public enum JapaneseTranscription {
                 for try await result in recognizer.results {
                     try Task.checkCancellation()
                     guard result.isFinal else { continue }
-                    var runs: [SpeechTiming] = []
-                    var previousEnd = offset + result.range.start.seconds
-                    for run in result.text.runs {
-                        let range = run.audioTimeRange.flatMap {
-                            $0.isValid && $0.start.isNumeric && $0.end.isNumeric ? $0 : nil
-                        }
-                        let start = range.map { offset + $0.start.seconds } ?? previousEnd
-                        let end = range.map { offset + $0.end.seconds } ?? start
-                        runs.append(SpeechTiming(start: start, end: end, text: String(result.text.characters[run.range]),
-                                                 isEstimated: range == nil))
-                        previousEnd = min(duration, end)
-                    }
+                    let runs = timings(for: result, offset: offset, duration: duration)
                     let through = min(duration, offset + result.range.end.seconds)
                     let batch = segmenter.consume(runs, through: through, duration: duration)
                     await onBatch(batch.cues, batch.checkpoint)

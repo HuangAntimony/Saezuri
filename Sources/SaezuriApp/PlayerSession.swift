@@ -32,7 +32,7 @@ enum CaptionSource: Equatable {
 }
 
 enum PlayerPage {
-    case library, book, settings
+    case library, book, settings, live
 }
 
 @MainActor
@@ -57,11 +57,22 @@ final class PlayerSession: ObservableObject {
     @Published var errorMessage: String?
     @Published private(set) var library: [LibraryBook]
     @Published private(set) var page: PlayerPage = .library
+    @Published private(set) var liveCaptions: LiveCaptionSession?
+    @Published private(set) var liveFailure: String?
+    private let runLive: LiveTranscription.Runner
+    private var liveTask: Task<Void, Never>?
+    private var stoppingLiveID: UUID?
+    private var playAfterLiveStop = false
+    private var beforeLive: PlayerPage = .library
+    private var recognizingBook = false
+    private var resumeBookGeneration = false
     private var returnPage: PlayerPage = .library
     var playerExpanded: Bool { page == .book || (page == .settings && returnPage == .book) }
 
+    func dismissError() { liveFailure = nil; errorMessage = nil }
     func showLibrary() { page = .library }
     func showBook() { page = audioURL == nil ? .library : .book }
+    func showLiveCaptions() { if liveCaptions != nil { page = .live } }
     func showSettings() {
         guard page != .settings else { return }
         returnPage = page
@@ -90,7 +101,9 @@ final class PlayerSession: ObservableObject {
     private var seekID: UUID?
     private var remoteTargets: [(MPRemoteCommand, Any)] = []
 
-    init(overlay: CaptionOverlay, defaults: UserDefaults = .standard, store: CompanionStore = CompanionStore()) {
+    init(overlay: CaptionOverlay, defaults: UserDefaults = .standard, store: CompanionStore = CompanionStore(),
+         runLive: @escaping LiveTranscription.Runner = LiveTranscription.run) {
+        self.runLive = runLive
         self.overlay = overlay
         history = ListeningHistory(defaults: defaults)
         library = history.books()
@@ -117,6 +130,86 @@ final class PlayerSession: ObservableObject {
         registerMediaControls()
     }
 
+    func startLiveCaptions() {
+        guard liveCaptions == nil else { showLiveCaptions(); return }
+        let live = LiveCaptionSession()
+        beforeLive = page == .settings ? returnPage : page
+        setPlaying(false)
+        if recognizingBook {
+            generation?.cancel()
+            generationID = UUID()
+            recognizingBook = false
+            resumeBookGeneration = true
+            generating = false
+        }
+        liveFailure = nil
+        errorMessage = nil
+        liveCaptions = live
+        page = .live
+        overlay.setLiveMode(true)
+        releaseMediaControls()
+        // Wait for the file analyzer to release its model and save its checkpoint.
+        let predecessor = lastSpeechJob
+        let runner = runLive
+        let task = Task { [weak self] in
+            await predecessor?.value
+            guard !Task.isCancelled else { return }
+            do {
+                try await runner({ [weak self] cue, final in
+                    await self?.receiveLive(cue, final: final, session: live)
+                }, { [weak self] status in
+                    await self?.updateLiveStatus(status, session: live)
+                })
+                guard !Task.isCancelled, self?.liveCaptions === live else { return }
+                self?.stopLiveCaptions()
+            } catch {
+                guard !Task.isCancelled, self?.liveCaptions === live else { return }
+                self?.stopLiveCaptions()
+                self?.liveFailure = error.localizedDescription
+            }
+        }
+        liveTask = task
+        lastSpeechJob = task
+    }
+
+    private func receiveLive(_ cue: SubtitleCue, final: Bool, session: LiveCaptionSession) {
+        guard liveCaptions === session, let value = session.receive(cue, isFinal: final) else { return }
+        overlay.showLiveCaption(value.text, isFinal: value.isFinal)
+    }
+
+    private func updateLiveStatus(_ status: String, session: LiveCaptionSession) {
+        if liveCaptions === session { session.status = status }
+    }
+
+    func stopLiveCaptions() {
+        guard liveCaptions != nil, let task = liveTask else { return }
+        liveCaptions = nil
+        let id = UUID()
+        stoppingLiveID = id
+        playAfterLiveStop = false
+        task.cancel()
+        Task { [weak self] in
+            await task.value
+            guard let self, stoppingLiveID == id else { return }
+            stoppingLiveID = nil
+            if playAfterLiveStop && liveCaptions == nil {
+                playAfterLiveStop = false
+                setPlaying(true)
+            }
+        }
+        liveTask = nil
+        if page == .live { page = beforeLive }
+        if returnPage == .live { returnPage = beforeLive }
+        overlay.setLiveMode(false)
+        overlay.setCaption(caption?.text ?? "")
+        registerMediaControls()
+        refreshPlaybackState()
+        if resumeBookGeneration {
+            resumeBookGeneration = false
+            select(source)
+        }
+    }
+
     func open(_ urls: [URL]) {
         guard !urls.isEmpty else { return }
         errorMessage = nil
@@ -127,12 +220,18 @@ final class PlayerSession: ObservableObject {
             errorMessage = String(localized: "Choose an M4B, SRT, or EPUB file.", bundle: .module)
             return
         }
+        liveFailure = nil
         let suppliedSource = sub.map(CaptionSource.srt) ?? book.map(CaptionSource.epub)
         let extra = sub == nil ? nil : book.map(CaptionSource.epub)
         if let audio {
+            let wasLive = liveCaptions != nil
+            if wasLive { stopLiveCaptions() }
             let key = MediaFileIdentity.bookID(audio)
             if key != currentBook?.id || player.currentItem?.status == .failed { loadAudio(audio, key: key) }
-            else if suppliedSource == nil { return }
+            else if suppliedSource == nil {
+                if wasLive { setPlaying(true); showBook() }
+                return
+            }
         }
         guard audioURL != nil else {
             guard let suppliedSource else { return }
@@ -212,7 +311,7 @@ final class PlayerSession: ObservableObject {
                 if observed.status == .readyToPlay, let start = self.playWhenReady {
                     self.playWhenReady = nil
                     if self.position > 0 { self.seek(self.position) }
-                    if start { self.player.play() }
+                    if start { self.setPlaying(true) }
                     self.refreshPlaybackState()
                 }
                 self.syncNowPlaying()
@@ -255,6 +354,8 @@ final class PlayerSession: ObservableObject {
     func select(_ choice: CaptionSource, additional: CaptionSource? = nil, preload: Task<[ImportedCompanion], Error>? = nil) {
         guard let audioURL else { return }
         generation?.cancel()
+        recognizingBook = false
+        resumeBookGeneration = false
         let predecessor = lastSpeechJob
         source = choice
         errorMessage = nil
@@ -295,6 +396,14 @@ final class PlayerSession: ObservableObject {
                     self.timeline = CueTimeline(cues)
                     self.status = String(localized: "Imported \(imported?.name ?? "SRT")", bundle: .module)
                 case .speech, .epub:
+                    // Let an in-flight import finish before suspending its speech work.
+                    if liveCaptions != nil {
+                        resumeBookGeneration = true
+                        generating = false
+                        return
+                    }
+                    recognizingBook = true
+                    defer { if generationID == id { recognizingBook = false } }
                     let book: URL?
                     if case .epub(let url) = ready { book = url } else { book = nil }
                     try await CaptionGeneration().run(audio: audioURL, book: book, preparedBook: true, onRestore: { [weak self] cues, _ in
@@ -381,6 +490,12 @@ final class PlayerSession: ObservableObject {
 
     func setPlaying(_ active: Bool) {
         guard audioURL != nil, player.currentItem?.status != .failed else { return }
+        if active && liveCaptions != nil { stopLiveCaptions() }
+        // The tap must release the output device before AVPlayer can resume.
+        if stoppingLiveID != nil {
+            playAfterLiveStop = active
+            if active { return }
+        }
         if playWhenReady != nil {
             playWhenReady = active
         } else if active {
@@ -462,7 +577,7 @@ final class PlayerSession: ObservableObject {
         let current = activeCueIndex.map { timeline.cues[$0] }
         if current != caption {
             caption = current
-            overlay.setCaption(current?.text ?? "")
+            if liveCaptions == nil { overlay.setCaption(current?.text ?? "") }
         }
     }
 
@@ -471,7 +586,7 @@ final class PlayerSession: ObservableObject {
         func bind(_ command: MPRemoteCommand, _ action: @escaping @MainActor (PlayerSession, MPRemoteCommandEvent) -> Bool) {
             let token = command.addTarget { [weak self] event in
                 let handle = { @MainActor () -> MPRemoteCommandHandlerStatus in
-                    guard let self, self.audioURL != nil else { return .noActionableNowPlayingItem }
+                    guard let self, self.liveCaptions == nil, self.audioURL != nil else { return .noActionableNowPlayingItem }
                     return action(self, event) ? .success : .commandFailed
                 }
                 if Thread.isMainThread { return MainActor.assumeIsolated { handle() } }
@@ -497,8 +612,15 @@ final class PlayerSession: ObservableObject {
         c.skipBackwardCommand.isEnabled = false
     }
 
+    private func releaseMediaControls() {
+        for (command, token) in remoteTargets { command.removeTarget(token) }
+        remoteTargets.removeAll()
+        MPNowPlayingInfoCenter.default().playbackState = .stopped
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+    }
+
     private func syncNowPlaying() {
-        guard audioURL != nil else { return }
+        guard liveCaptions == nil, audioURL != nil else { return }
         let center = MPNowPlayingInfoCenter.default()
         var info: [String: Any] = [
             MPMediaItemPropertyTitle: title,
@@ -516,6 +638,11 @@ final class PlayerSession: ObservableObject {
     }
 
     func stop() {
+        stoppingLiveID = nil
+        playAfterLiveStop = false
+        liveCaptions = nil
+        liveTask?.cancel()
+        liveTask = nil
         savePosition()
         pendingImport?.task.cancel()
         generation?.cancel()
@@ -524,9 +651,7 @@ final class PlayerSession: ObservableObject {
         if let observer { player.removeTimeObserver(observer) }
         if let endedObserver { NotificationCenter.default.removeObserver(endedObserver) }
         itemObservations.removeAll()
-        for (command, token) in remoteTargets { command.removeTarget(token) }
-        MPNowPlayingInfoCenter.default().playbackState = .stopped
-        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+        releaseMediaControls()
         overlay.stop()
     }
 }
