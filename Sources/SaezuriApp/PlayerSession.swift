@@ -132,7 +132,9 @@ final class PlayerSession: ObservableObject {
 
     func startLiveCaptions() {
         guard liveCaptions == nil else { showLiveCaptions(); return }
-        let live = LiveCaptionSession()
+        let live = LiveCaptionSession { [weak overlay] text, final in
+            overlay?.showLiveCaption(text, isFinal: final)
+        }
         beforeLive = page == .settings ? returnPage : page
         setPlaying(false)
         if recognizingBook {
@@ -173,8 +175,8 @@ final class PlayerSession: ObservableObject {
     }
 
     private func receiveLive(_ cues: [SubtitleCue], final: Bool, session: LiveCaptionSession) {
-        guard liveCaptions === session, let value = session.receive(cues, isFinal: final) else { return }
-        overlay.showLiveCaption(value.text, isFinal: value.isFinal)
+        guard liveCaptions === session else { return }
+        session.receive(cues, isFinal: final)
     }
 
     private func updateLiveStatus(_ status: String, session: LiveCaptionSession) {
@@ -182,7 +184,8 @@ final class PlayerSession: ObservableObject {
     }
 
     func stopLiveCaptions() {
-        guard liveCaptions != nil, let task = liveTask else { return }
+        guard let live = liveCaptions, let task = liveTask else { return }
+        live.stopPresenting()
         liveCaptions = nil
         let id = UUID()
         stoppingLiveID = id
@@ -640,6 +643,7 @@ final class PlayerSession: ObservableObject {
     func stop() {
         stoppingLiveID = nil
         playAfterLiveStop = false
+        liveCaptions?.stopPresenting()
         liveCaptions = nil
         liveTask?.cancel()
         liveTask = nil
