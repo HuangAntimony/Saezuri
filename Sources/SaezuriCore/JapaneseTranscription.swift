@@ -95,8 +95,6 @@ struct JapaneseSentenceBuffer {
         case narration, liveCaption
 
         var pause: Double { self == .liveCaption ? 0.6 : 1.5 }
-        var duration: Double { self == .liveCaption ? 6 : 20 }
-        var characters: Int { self == .liveCaption ? 28 : 96 }
     }
 
     private let style: Style
@@ -112,12 +110,8 @@ struct JapaneseSentenceBuffer {
         -> (cues: [SubtitleCue], checkpoint: Double) {
         var cues: [SubtitleCue] = []
         for run in runs {
-            let characters = run.text.count
-            let count = Double(characters)
+            let count = Double(run.text.count)
             let runStart = min(duration, run.start), runEnd = min(duration, run.end)
-            // Move a whole recognized word to the next live line if it would otherwise be cut in two.
-            let wrapWord = style == .liveCaption && !run.isEstimated
-                && characters <= style.characters && text.count + characters > style.characters
             var fragment = ""
             for (index, character) in run.text.enumerated() {
                 let lower = runStart + (runEnd - runStart) * Double(index) / count
@@ -126,8 +120,8 @@ struct JapaneseSentenceBuffer {
                 let comma = style == .liveCaption && "、，,".contains(character)
                 let closing = terminal || comma || "」』）】”’".contains(character)
                 if let start, !closing, !character.isWhitespace,
-                   terminated || lower - end >= style.pause || lower - start >= style.duration
-                    || text.count >= style.characters || (index == 0 && wrapWord) {
+                   terminated || lower - end >= style.pause
+                    || (style == .narration && (lower - start >= 20 || text.count >= 96)) {
                     if !fragment.isEmpty { timings.append(run.fragment(fragment)) }
                     fragment = ""
                     flush(into: &cues)

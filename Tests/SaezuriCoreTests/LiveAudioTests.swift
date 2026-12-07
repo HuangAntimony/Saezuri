@@ -21,13 +21,23 @@ struct LiveAudioTests {
         #expect(lines.map(\.start) == [0, 2, 3.7])
     }
 
-    @Test func longUnpunctuatedLiveSpeechFitsInShortCaptions() {
-        let speech = String(repeating: "そんなことを話していました", count: 7)
+    @Test func liveCaptionKeepsTheSentenceEndingWithItsWords() {
+        let sentence = "どっかのスタジオ行く途中に毎年イルミネーションあるんですよ。"
+        let following = "で毎年結構変えてくるんですよ。"
+        let runs = [SpeechTiming(start: 0, end: 4, text: String(sentence.dropLast(2))),
+                    SpeechTiming(start: 4, end: 4.2, text: String(sentence.suffix(2))),
+                    SpeechTiming(start: 4.2, end: 7, text: following)]
+        let lines = LiveTranscription.phrases(runs, start: 0, end: 7)
+        #expect(lines.map(\.text) == [sentence, following])
+        #expect(lines.map(\.start) == [0, 4.2])
+    }
+
+    @Test func liveCaptionDoesNotBreakUnpunctuatedSpeechForLengthOrDuration() {
+        let speech = "今年この色で一色なんだみたいなこととかがあるからなんかそういうのをねあ今年これなんですねみたいなものを見る"
         for end in [18.0, 34.0] {
             let lines = LiveTranscription.phrases([SpeechTiming(start: 0, end: 0, text: speech)],
                                                   start: 10, end: end)
-            #expect(lines.map(\.text).joined() == speech)
-            #expect(lines.allSatisfy { $0.text.count <= 28 && $0.end - $0.start < 6.4 })
+            #expect(lines.map(\.text) == [speech])
             #expect(lines.first?.start == 10 && lines.last?.end == end)
         }
     }
