@@ -43,7 +43,7 @@ struct GenerationCacheTests {
         try await CaptionGeneration(storage: dir).run(audio: audio, book: book, preparedBook: true,
             onRestore: { cues, _ in await restored.restore(cues) },
             onUpdate: { batch, _ in await restored.append(batch) }, onStatus: { await restored.status($0) })
-        #expect(await restored.messages.contains(String(localized: "Resuming EPUB alignment…", bundle: .module)))
+        #expect(await restored.messages.contains(String(localized: "Resuming EPUB alignment…", bundle: .saezuriCore)))
         #expect(await restored.cues.map(\.text) == sentences)
         #expect(await restored.restores.count == 1)
         #expect(await restored.liveUpdates > 0)
@@ -58,7 +58,7 @@ struct GenerationCacheTests {
         #expect(await complete.cues == restored.cues)
         #expect(await complete.restores == [sentences.count])
         #expect(await complete.liveUpdates == 0)
-        #expect(await complete.messages == [String(localized: "Loading matched captions…", bundle: .module)])
+        #expect(await complete.messages == [String(localized: "Loading matched captions…", bundle: .saezuriCore)])
 
         // A revised EPUB with the same path must not use the previous alignment.
         try JSONEncoder().encode(SavedSpeech(cues: speech)).write(to: raw)

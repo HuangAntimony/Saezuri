@@ -14,19 +14,19 @@ struct LiveCaptionView: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Button(action: library) { Image(systemName: "chevron.left") }
-                    .accessibilityLabel(String(localized: "Library", bundle: .module))
-                Text(String(localized: "Live Captions", bundle: .module)).font(.title.bold())
+                    .accessibilityLabel(String(localized: "Library", bundle: .saezuriApp))
+                Text(String(localized: "Live Captions", bundle: .saezuriApp)).font(.title.bold())
                 Spacer()
-                Button(String(localized: "Stop", bundle: .module), systemImage: "stop.fill", action: stop)
+                Button(String(localized: "Stop", bundle: .saezuriApp), systemImage: "stop.fill", action: stop)
                     .accessibilityIdentifier("stop-live-captions")
                 Button(action: settings) { Image(systemName: "gearshape") }
-                    .accessibilityLabel(String(localized: "Settings", bundle: .module))
+                    .accessibilityLabel(String(localized: "Settings", bundle: .saezuriApp))
             }.buttonStyle(.glass)
             if live.lines.isEmpty && live.draftLines.isEmpty {
                 ContentUnavailableView {
                     Label(live.status, systemImage: "waveform")
                 } description: {
-                    Text(String(localized: "Play audio in another app. Allow Saezuri to record system audio when prompted.", bundle: .module))
+                    Text(String(localized: "Play audio in another app. Allow Saezuri to record system audio when prompted.", bundle: .saezuriApp))
                 }
             } else {
                 ScrollViewReader { reader in
@@ -50,7 +50,7 @@ struct LiveCaptionView: View {
                     .onChange(of: live.draftLines) { if following { reader.scrollTo("latest", anchor: .bottom) } }
                     .overlay(alignment: .bottomTrailing) {
                         if !following {
-                            Button(String(localized: "Back to Latest", bundle: .module)) {
+                            Button(String(localized: "Back to Latest", bundle: .saezuriApp)) {
                                 following = true
                                 reader.scrollTo("latest", anchor: .bottom)
                             }.buttonStyle(.glass)

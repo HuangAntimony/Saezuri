@@ -77,7 +77,7 @@ struct LibraryPlaybackTests {
         session.showBook()
         #expect(!session.playerExpanded && session.audioURL == nil)
         #expect(send([srt]))
-        let imported = String(localized: "Imported \(srt.lastPathComponent). Open the corresponding M4B file.", bundle: .module)
+        let imported = String(localized: "Imported \(srt.lastPathComponent). Open the corresponding M4B file.", bundle: .saezuriApp)
         try await wait("独立导入 SRT") { session.status == imported }
         try fm.removeItem(at: srt)
         #expect(send([audio]))
@@ -111,28 +111,28 @@ struct LibraryPlaybackTests {
         let artwork = try #require(now?[MPMediaItemPropertyArtwork] as? MPMediaItemArtwork)
         #expect(artwork.bounds.width > 50)
 
-        let panel = try #require(NSApp.windows.first { $0.title == String(localized: "Saezuri Captions", bundle: .module) })
+        let panel = try #require(NSApp.windows.first { $0.title == String(localized: "Saezuri Captions", bundle: .saezuriApp) })
         #expect(panel.isVisible && panel.ignoresMouseEvents)
         let menu = try #require(status.item.menu)
         status.menuNeedsUpdate(menu)
         let bookIndex = menu.indexOfItem(withTitle: session.title)
-        let speedIndex = menu.items.firstIndex { $0.submenu?.title == String(localized: "Playback Speed", bundle: .module) }
-        let liveIndex = menu.indexOfItem(withTitle: String(localized: "Start Live Captions", bundle: .module))
+        let speedIndex = menu.items.firstIndex { $0.submenu?.title == String(localized: "Playback Speed", bundle: .saezuriApp) }
+        let liveIndex = menu.indexOfItem(withTitle: String(localized: "Start Live Captions", bundle: .saezuriApp))
         let speed = try #require(speedIndex)
         #expect(bookIndex >= 0 && bookIndex < speed && speed < liveIndex)
         #expect(menu.item(at: speed + 1)?.isSeparatorItem == true)
-        let settingsIndex = menu.indexOfItem(withTitle: String(localized: "Settings…", bundle: .module))
+        let settingsIndex = menu.indexOfItem(withTitle: String(localized: "Settings…", bundle: .saezuriApp))
         #expect(menu.item(at: settingsIndex - 1)?.isSeparatorItem == true)
-        #expect(menu.item(at: settingsIndex + 1)?.title == String(localized: "Quit Saezuri", bundle: .module))
+        #expect(menu.item(at: settingsIndex + 1)?.title == String(localized: "Quit Saezuri", bundle: .saezuriApp))
         let speedMenu = try #require(menu.item(at: speed)?.submenu)
         let increment = PlayerSession.rateLabel(0.05)
-        let faster = speedMenu.indexOfItem(withTitle: String(localized: "Faster by \(increment)", bundle: .module))
+        let faster = speedMenu.indexOfItem(withTitle: String(localized: "Faster by \(increment)", bundle: .saezuriApp))
         try #require(faster >= 0)
         speedMenu.performActionForItem(at: faster)
         #expect(session.playbackRate == 1.05 && session.player.rate == 0)
-        menu.performActionForItem(at: menu.indexOfItem(withTitle: String(localized: "Open Library", bundle: .module)))
+        menu.performActionForItem(at: menu.indexOfItem(withTitle: String(localized: "Open Library", bundle: .saezuriApp)))
         #expect(session.page == .library && !session.playing && abs(session.position - 15) < 0.1)
-        menu.performActionForItem(at: menu.indexOfItem(withTitle: String(localized: "Settings…", bundle: .module)))
+        menu.performActionForItem(at: menu.indexOfItem(withTitle: String(localized: "Settings…", bundle: .saezuriApp)))
         #expect(session.page == .settings && !session.playing)
         session.showSettings()
         session.leaveSettings()
@@ -148,7 +148,7 @@ struct LibraryPlaybackTests {
         session.resume(try #require(session.currentBook))
         try await wait("点选暂停中的书目后展开并继续播放") { session.page == .book && session.playing }
         session.setPlaying(false)
-        menu.performActionForItem(at: menu.indexOfItem(withTitle: String(localized: "Lock Caption Window", bundle: .module)))
+        menu.performActionForItem(at: menu.indexOfItem(withTitle: String(localized: "Lock Caption Window", bundle: .saezuriApp)))
         #expect(!overlay.locked && !panel.ignoresMouseEvents)
         let view = try #require(panel.contentView as? CaptionCanvas)
         let original = panel.frame
@@ -168,7 +168,7 @@ struct LibraryPlaybackTests {
         try await wait("锁定后外缘点击穿透") {
             NSWindow.windowNumber(at: CGPoint(x: resized.maxX - 2, y: resized.midY), belowWindowWithWindowNumber: 0) != panel.windowNumber
         }
-        menu.performActionForItem(at: menu.indexOfItem(withTitle: String(localized: "Hide Captions When Paused", bundle: .module)))
+        menu.performActionForItem(at: menu.indexOfItem(withTitle: String(localized: "Hide Captions When Paused", bundle: .saezuriApp)))
         #expect(!panel.isVisible)
         #expect(session.setRate(1.15))
         #expect(session.player.rate == 0)

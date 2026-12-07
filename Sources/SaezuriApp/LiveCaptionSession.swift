@@ -6,7 +6,7 @@ import SwiftUI
 final class LiveCaptionSession: ObservableObject {
     @Published private(set) var lines: [SubtitleCue] = []
     @Published private(set) var draftLines: [SubtitleCue] = []
-    @Published var status = String(localized: "Preparing live captions…", bundle: .module)
+    @Published var status = String(localized: "Preparing live captions…", bundle: .saezuriApp)
     private var finalizedThrough = -Double.infinity
     private let presentation: LiveCaptionPresentation
 

@@ -6,11 +6,11 @@ enum LiveAudioError: LocalizedError {
     case noOutput, format, overrun, capture(OSStatus)
     var errorDescription: String? {
         switch self {
-        case .noOutput: return String(localized: "No audio output device is available.", bundle: .module)
-        case .format: return String(localized: "The audio format could not be converted for speech recognition.", bundle: .module)
-        case .overrun: return String(localized: "Live captions could not keep up with the audio. Start listening again.", bundle: .module)
+        case .noOutput: return String(localized: "No audio output device is available.", bundle: .saezuriCore)
+        case .format: return String(localized: "The audio format could not be converted for speech recognition.", bundle: .saezuriCore)
+        case .overrun: return String(localized: "Live captions could not keep up with the audio. Start listening again.", bundle: .saezuriCore)
         case .capture(let status):
-            return String(localized: "Couldn’t capture system audio (\(status)). Check System Audio Recording access in System Settings.", bundle: .module)
+            return String(localized: "Couldn’t capture system audio (\(status)). Check System Audio Recording access in System Settings.", bundle: .saezuriCore)
         }
     }
 }

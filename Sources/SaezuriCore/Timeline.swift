@@ -77,7 +77,7 @@ public enum SRT {
         } catch {
             let data = try Data(contentsOf: url, options: .mappedIfSafe)
             guard let japanese = String(data: data, encoding: .shiftJIS) else {
-                throw SubtitleError.invalid(String(localized: "Couldn’t read the SRT text. Use UTF-8, UTF-16, or Shift JIS.", bundle: .module))
+                throw SubtitleError.invalid(String(localized: "Couldn’t read the SRT text. Use UTF-8, UTF-16, or Shift JIS.", bundle: .saezuriCore))
             }
             text = japanese
         }
@@ -95,7 +95,7 @@ public enum SRT {
             guard !block.isEmpty else { continue }
             let index = Int(block[0].trimmingCharacters(in: .whitespaces)) == nil ? 0 : 1
             var error: SubtitleError {
-                .invalid(String(localized: "SRT cue \(cues.count + 1) has invalid timing or text.", bundle: .module))
+                .invalid(String(localized: "SRT cue \(cues.count + 1) has invalid timing or text.", bundle: .saezuriCore))
             }
             guard block.count >= index + 2 else { throw error }
             let ranges = block[index].components(separatedBy: "-->")
@@ -105,7 +105,7 @@ public enum SRT {
             cues.append(SubtitleCue(start: begin, end: end, text: caption))
             block.removeAll(keepingCapacity: true)
         }
-        guard !cues.isEmpty else { throw SubtitleError.invalid(String(localized: "The SRT file contains no captions.", bundle: .module)) }
+        guard !cues.isEmpty else { throw SubtitleError.invalid(String(localized: "The SRT file contains no captions.", bundle: .saezuriCore)) }
         return cues
     }
 

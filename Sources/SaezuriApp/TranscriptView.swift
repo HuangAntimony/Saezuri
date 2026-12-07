@@ -42,7 +42,7 @@ struct TranscriptView: View, Equatable {
                         .buttonStyle(.plain)
                         .accessibilityAddTraits(active ? .isSelected : [])
                         .accessibilityIdentifier("caption-\(i)")
-                        .accessibilityHint(String(localized: "Jump to this sentence", bundle: .module))
+                        .accessibilityHint(String(localized: "Jump to this sentence", bundle: .saezuriApp))
                         .id(i)
                     }
                 }
@@ -55,7 +55,7 @@ struct TranscriptView: View, Equatable {
             }
             .overlay(alignment: .bottomTrailing) {
                 if !following, let readingIndex {
-                    Button(String(localized: "Back to Playback Position", bundle: .module)) {
+                    Button(String(localized: "Back to Playback Position", bundle: .saezuriApp)) {
                         reader.scrollTo(readingIndex, anchor: .center)
                         following = true
                     }.buttonStyle(.glass).padding(6)

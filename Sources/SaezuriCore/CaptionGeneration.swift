@@ -63,14 +63,14 @@ public actor CaptionGeneration {
         let restore = onRestore ?? onUpdate
         let saved: Alignment? = CaptionFiles.read(files?.alignment)
         if let result = saved?.output, result.complete {
-            await onStatus(String(localized: "Loading matched captions…", bundle: .module))
+            await onStatus(String(localized: "Loading matched captions…", bundle: .saezuriCore))
             try Task.checkCancellation()
             await restore(result.cues, result.processed)
             return
         }
         transcript = CaptionFiles.read(files?.transcript) ?? Transcript()
         if let book {
-            await onStatus(String(localized: "Preparing EPUB alignment…", bundle: .module))
+            await onStatus(String(localized: "Preparing EPUB alignment…", bundle: .saezuriCore))
             let text = preparedBook
                 ? try JSONDecoder().decode([String].self, from: Data(contentsOf: book))
                 : try EPUBReader.sentences(from: book)
@@ -79,19 +79,19 @@ public actor CaptionGeneration {
                saved.inputCount <= transcript.cues.count, saved.lastInput == transcript.cues[saved.inputCount-1],
                matcher?.restore(checkpoint) == true {
                 alignment = saved
-                await onStatus(String(localized: "Resuming EPUB alignment…", bundle: .module))
+                await onStatus(String(localized: "Resuming EPUB alignment…", bundle: .saezuriCore))
                 try Task.checkCancellation()
                 await restore(saved.output.cues, saved.output.processed)
             }
         } else if transcript.complete || transcript.processed > 0 || !transcript.cues.isEmpty {
-            await onStatus(String(localized: "Loading transcribed captions…", bundle: .module))
+            await onStatus(String(localized: "Loading transcribed captions…", bundle: .saezuriCore))
             try Task.checkCancellation()
             await restore(transcript.cues, transcript.processed)
             if transcript.complete { return }
         }
         defer { save() }
         if book != nil, alignment.inputCount < transcript.cues.count {
-            await onStatus(String(localized: "Aligning EPUB text…", bundle: .module))
+            await onStatus(String(localized: "Aligning EPUB text…", bundle: .saezuriCore))
             for start in stride(from: alignment.inputCount, to: transcript.cues.count, by: 32) {
                 try Task.checkCancellation()
                 let batch = Array(transcript.cues[start..<min(start + 32, transcript.cues.count)])

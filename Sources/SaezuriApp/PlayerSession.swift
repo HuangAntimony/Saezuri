@@ -24,9 +24,9 @@ enum CaptionSource: Equatable {
 
     static func label(for kind: ImportedCompanion.Kind?) -> String {
         switch kind {
-        case nil: return String(localized: "Japanese Transcription", bundle: .module)
-        case .srt: return String(localized: "SRT Captions", bundle: .module)
-        case .epub: return String(localized: "EPUB Alignment", bundle: .module)
+        case nil: return String(localized: "Japanese Transcription", bundle: .saezuriApp)
+        case .srt: return String(localized: "SRT Captions", bundle: .saezuriApp)
+        case .epub: return String(localized: "EPUB Alignment", bundle: .saezuriApp)
         }
     }
 }
@@ -222,7 +222,7 @@ final class PlayerSession: ObservableObject {
         let sub = urls.first { $0.pathExtension.lowercased() == "srt" }
         let book = urls.first { $0.pathExtension.lowercased() == "epub" }
         guard audio != nil || sub != nil || book != nil else {
-            errorMessage = String(localized: "Choose an M4B, SRT, or EPUB file.", bundle: .module)
+            errorMessage = String(localized: "Choose an M4B, SRT, or EPUB file.", bundle: .saezuriApp)
             return
         }
         liveFailure = nil
@@ -245,7 +245,7 @@ final class PlayerSession: ObservableObject {
             let urls = [sub, book].compactMap { $0 }
             let task = Task.detached(priority: .userInitiated) { try urls.map(store.importFile) }
             pendingImport = (id, suppliedSource, task)
-            status = String(localized: "Importing caption sources…", bundle: .module)
+            status = String(localized: "Importing caption sources…", bundle: .saezuriApp)
             Task {
                 do {
                     let records = try await task.value
@@ -257,7 +257,7 @@ final class PlayerSession: ObservableObject {
                 } catch {
                     guard pendingImport?.id == id else { return }
                     pendingImport = nil
-                    status = String(localized: "Couldn’t import captions", bundle: .module)
+                    status = String(localized: "Couldn’t import captions", bundle: .saezuriApp)
                     errorMessage = error.localizedDescription
                 }
             }
@@ -272,7 +272,7 @@ final class PlayerSession: ObservableObject {
 
     func resume(_ book: LibraryBook) {
         guard let url = book.file.url, MediaFileIdentity.bookID(url) == book.id else {
-            errorMessage = String(localized: "Couldn’t find the M4B for “\(book.title)”. Reopen the original file.", bundle: .module)
+            errorMessage = String(localized: "Couldn’t find the M4B for “\(book.title)”. Reopen the original file.", bundle: .saezuriApp)
             return
         }
         let sameBook = currentBook?.id == book.id
@@ -307,7 +307,7 @@ final class PlayerSession: ObservableObject {
             Task { @MainActor in
                 guard let self, observed === self.player.currentItem else { return }
                 if observed.status == .failed {
-                    self.errorMessage = observed.error?.localizedDescription ?? String(localized: "This audiobook couldn’t be played.", bundle: .module)
+                    self.errorMessage = observed.error?.localizedDescription ?? String(localized: "This audiobook couldn’t be played.", bundle: .saezuriApp)
                     self.playWhenReady = nil
                     self.refreshPlaybackState()
                 }
@@ -368,7 +368,7 @@ final class PlayerSession: ObservableObject {
         generationID = id
         timeline = CueTimeline()
         cueCount = 0; processed = 0; generating = true
-        status = String(localized: "Preparing captions…", bundle: .module)
+        status = String(localized: "Preparing captions…", bundle: .saezuriApp)
         updateCaption()
         syncNowPlaying()
         generation = Task { [weak self] in
@@ -399,7 +399,7 @@ final class PlayerSession: ObservableObject {
                     }.value
                     try Task.checkCancellation()
                     self.timeline = CueTimeline(cues)
-                    self.status = String(localized: "Imported \(imported?.name ?? "SRT")", bundle: .module)
+                    self.status = String(localized: "Imported \(imported?.name ?? "SRT")", bundle: .saezuriApp)
                 case .speech, .epub:
                     // Let an in-flight import finish before suspending its speech work.
                     if liveCaptions != nil {
@@ -419,9 +419,9 @@ final class PlayerSession: ObservableObject {
                         await self?.setStatus(message, id: id)
                     })
                     try Task.checkCancellation()
-                    let emptyResult = book == nil ? String(localized: "No Japanese narration was recognized", bundle: .module) : String(localized: "No narration matched the EPUB text", bundle: .module)
-                    let result = self.cueCount == 0 ? emptyResult : String(localized: "Captions are ready for the entire audiobook", bundle: .module)
-                    self.status = book == nil ? result : String(localized: "EPUB imported · \(result)", bundle: .module)
+                    let emptyResult = book == nil ? String(localized: "No Japanese narration was recognized", bundle: .saezuriApp) : String(localized: "No narration matched the EPUB text", bundle: .saezuriApp)
+                    let result = self.cueCount == 0 ? emptyResult : String(localized: "Captions are ready for the entire audiobook", bundle: .saezuriApp)
+                    self.status = book == nil ? result : String(localized: "EPUB imported · \(result)", bundle: .saezuriApp)
                 }
                 guard self.generationID == id else { return }
                 self.cueCount = self.timeline.cues.count
@@ -433,7 +433,7 @@ final class PlayerSession: ObservableObject {
             } catch {
                 guard self.generationID == id, !Task.isCancelled else { return }
                 self.generating = false
-                self.status = String(localized: "Couldn’t load captions", bundle: .module)
+                self.status = String(localized: "Couldn’t load captions", bundle: .saezuriApp)
                 self.errorMessage = error.localizedDescription
                 self.syncNowPlaying()
             }
@@ -483,13 +483,13 @@ final class PlayerSession: ObservableObject {
 
     private static func pendingImportStatus(_ records: [ImportedCompanion]) -> String {
         let names = ListFormatter.localizedString(byJoining: records.map(\.name))
-        return String(localized: "Imported \(names). Open the corresponding M4B file.", bundle: .module)
+        return String(localized: "Imported \(names). Open the corresponding M4B file.", bundle: .saezuriApp)
     }
 
     private func setStatus(_ value: String, id: UUID) {
         guard generationID == id else { return }
         status = source.usesTranscription && currentBook?.activeSource == .epub
-            ? String(localized: "EPUB imported · \(value)", bundle: .module)
+            ? String(localized: "EPUB imported · \(value)", bundle: .saezuriApp)
             : value
     }
 

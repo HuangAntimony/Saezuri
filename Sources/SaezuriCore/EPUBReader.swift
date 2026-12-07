@@ -29,7 +29,7 @@ public enum EPUBReader {
                 finishParagraph(&paragraph, into: &sentences)
             }
         }
-        guard !sentences.isEmpty else { throw SubtitleError.invalid(String(localized: "The EPUB contains no text to align.", bundle: .module)) }
+        guard !sentences.isEmpty else { throw SubtitleError.invalid(String(localized: "The EPUB contains no text to align.", bundle: .saezuriCore)) }
         return sentences
     }
 
@@ -37,7 +37,7 @@ public enum EPUBReader {
         node.attribute(forName: name)?.stringValue
     }
 
-    private static func invalidBook() -> SubtitleError { .invalid(String(localized: "The EPUB structure or text format is invalid.", bundle: .module)) }
+    private static func invalidBook() -> SubtitleError { .invalid(String(localized: "The EPUB structure or text format is invalid.", bundle: .saezuriCore)) }
 
     private static func resolve(_ href: String, against base: String) throws -> String {
         let path = (href.components(separatedBy: "#").first ?? "").removingPercentEncoding ?? href
@@ -79,13 +79,13 @@ public enum EPUBReader {
         while let chunk = try input.read(upToCount: 64 * 1024), !chunk.isEmpty {
             try Task.checkCancellation()
             guard data.count + chunk.count <= 64 * 1024 * 1024 else {
-                throw SubtitleError.invalid(String(localized: "An EPUB chapter is too large.", bundle: .module))
+                throw SubtitleError.invalid(String(localized: "An EPUB chapter is too large.", bundle: .saezuriCore))
             }
             data.append(chunk)
         }
         process.waitUntilExit()
         guard process.terminationStatus == 0 else {
-            throw SubtitleError.invalid(String(localized: "Couldn’t read \(member) in the EPUB.", bundle: .module))
+            throw SubtitleError.invalid(String(localized: "Couldn’t read \(member) in the EPUB.", bundle: .saezuriCore))
         }
         return try XMLDocument(data: data, options: [.nodeLoadExternalEntitiesNever, .nodePreserveWhitespace])
     }

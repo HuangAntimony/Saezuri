@@ -8,8 +8,8 @@ public enum JapaneseTranscription {
 
         var errorDescription: String? {
             switch self {
-            case .unavailable: return String(localized: "Japanese speech recognition is currently unavailable on this Mac.", bundle: .module)
-            case .invalidStart: return String(localized: "The transcription start time is invalid.", bundle: .module)
+            case .unavailable: return String(localized: "Japanese speech recognition is currently unavailable on this Mac.", bundle: .saezuriCore)
+            case .invalidStart: return String(localized: "The transcription start time is invalid.", bundle: .saezuriCore)
             }
         }
     }
@@ -23,7 +23,7 @@ public enum JapaneseTranscription {
         try Task.checkCancellation()
         _ = try await AssetInventory.reserve(locale: locale)
         if let install = try await AssetInventory.assetInstallationRequest(supporting: [recognizer]) {
-            await onStatus(String(localized: "Downloading the Japanese speech recognition model…", bundle: .module))
+            await onStatus(String(localized: "Downloading the Japanese speech recognition model…", bundle: .saezuriCore))
             try await install.downloadAndInstall()
         }
 
@@ -61,7 +61,7 @@ public enum JapaneseTranscription {
         file.framePosition = firstFrame
         let offset = Double(firstFrame) / sampleRate
         let recognizer = try await makeRecognizer(live: false, onStatus: onStatus)
-        await onStatus(String(localized: "Transcribing Japanese narration…", bundle: .module))
+        await onStatus(String(localized: "Transcribing Japanese narration…", bundle: .saezuriCore))
         let analyzer = SpeechAnalyzer(modules: [recognizer])
         try await withTaskCancellationHandler {
             do {

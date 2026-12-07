@@ -29,7 +29,7 @@ Saezuri 面向 Apple 芯片和 macOS 26 及以上版本。工程使用 Swift Pac
 - M4B 按引用播放。SRT 和 EPUB 是一次性导入源，`CompanionStore` 保存解析后的字幕或正文。重开书籍时应能在原 SRT、EPUB 已删除的情况下恢复。
 - 日语转录保留识别器返回的 token 文本和时间。EPUB 模式按原文逐字对齐、分段显示，录音中独有的旁白可在「日语转录」来源查看。调整匹配逻辑时可对照相邻仓库 `../Hoshi-Reader-Desktop/src-tauri/src/aligner.rs`。
 - 已完成的字幕缓存一次恢复到时间轴。只有实际转录、匹配或从断点继续处理时才报告生成进度。
-- 界面以英语为默认语言，支持简体中文。新增界面文案时，使用所属 target 的 `Bundle.module` 并同步其 `Resources/zh-Hans.lproj/`。
+- 界面以英语为默认语言，支持简体中文。新增界面文案时，使用所属 target 的 `Bundle.saezuriApp` 或 `Bundle.saezuriCore`，并同步其 `Resources/zh-Hans.lproj/`。这两个入口支持发布包的 `Contents/Resources` 和 SwiftPM 的本地构建布局。
 
 ## 构建与验收
 

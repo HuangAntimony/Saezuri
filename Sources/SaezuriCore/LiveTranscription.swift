@@ -49,7 +49,7 @@ public enum LiveTranscription {
                     try await analyzer.start(inputSequence: inputs)
                     try Task.checkCancellation()
                     try capture.start()
-                    await onStatus(String(localized: "Listening for Japanese speech…", bundle: .module))
+                    await onStatus(String(localized: "Listening for Japanese speech…", bundle: .saezuriCore))
                     for try await packet in capture.packets {
                         try Task.checkCancellation()
                         if let buffer = try feed.buffer(packet.buffer, at: packet.time),

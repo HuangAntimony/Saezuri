@@ -91,7 +91,7 @@ final class CaptionOverlay: ObservableObject {
         liveClearSeconds = seconds > 0 ? seconds : 5
         window = CaptionPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
                          backing: .buffered, defer: false)
-        window.title = String(localized: "Saezuri Captions", bundle: .module)
+        window.title = String(localized: "Saezuri Captions", bundle: .saezuriApp)
         window.isOpaque = false
         window.backgroundColor = .clear
         window.hasShadow = false

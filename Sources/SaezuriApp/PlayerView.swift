@@ -9,7 +9,7 @@ enum OpenMedia {
         panel.allowedContentTypes = extensions.compactMap { UTType(filenameExtension: $0) }
         panel.allowsMultipleSelection = allowsMultiple
         panel.canChooseDirectories = false
-        panel.prompt = String(localized: "Open", bundle: .module)
+        panel.prompt = String(localized: "Open", bundle: .saezuriApp)
         let completion: (NSApplication.ModalResponse) -> Void = { response in
             if response == .OK { session.open(panel.urls) }
         }
@@ -65,9 +65,9 @@ struct PlayerView: View {
                 if session.page == .settings {
                     VStack(spacing: 8) {
                         HStack {
-                            Text(String(localized: "Settings", bundle: .module)).font(.largeTitle.bold())
+                            Text(String(localized: "Settings", bundle: .saezuriApp)).font(.largeTitle.bold())
                             Spacer()
-                            Button(String(localized: "Done", bundle: .module), action: session.leaveSettings)
+                            Button(String(localized: "Done", bundle: .saezuriApp), action: session.leaveSettings)
                                 .buttonStyle(.glass).buttonBorderShape(.capsule).keyboardShortcut(.cancelAction)
                                 .accessibilityIdentifier("close-settings")
                         }.padding(.horizontal, 24).padding(.top, 12)
@@ -89,10 +89,10 @@ struct PlayerView: View {
                     Text(error).font(.callout).textSelection(.enabled)
                     Spacer()
                     if session.liveFailure != nil {
-                        Button(String(localized: "Retry", bundle: .module), action: session.startLiveCaptions)
+                        Button(String(localized: "Retry", bundle: .saezuriApp), action: session.startLiveCaptions)
                     }
                     Button { session.dismissError() } label: { Image(systemName: "xmark") }
-                        .buttonStyle(.plain).accessibilityLabel(String(localized: "Dismiss Error", bundle: .module))
+                        .buttonStyle(.plain).accessibilityLabel(String(localized: "Dismiss Error", bundle: .saezuriApp))
                 }.foregroundStyle(.red).padding(10)
             }
         }
@@ -103,41 +103,41 @@ struct PlayerView: View {
     }
 
     private var settingsButton: some View {
-        Button(action: session.showSettings) { Label(String(localized: "Settings", bundle: .module), systemImage: "gearshape") }
-            .buttonStyle(.glass).buttonBorderShape(.capsule).help(String(localized: "Settings  ⌘,", bundle: .module))
+        Button(action: session.showSettings) { Label(String(localized: "Settings", bundle: .saezuriApp), systemImage: "gearshape") }
+            .buttonStyle(.glass).buttonBorderShape(.capsule).help(String(localized: "Settings  ⌘,", bundle: .saezuriApp))
     }
 
     private var libraryPage: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(String(localized: "Library", bundle: .module)).font(.largeTitle.bold())
+                    Text(String(localized: "Library", bundle: .saezuriApp)).font(.largeTitle.bold())
                     if !session.library.isEmpty {
-                        Text(String(localized: "\(session.library.count) audiobooks", bundle: .module))
+                        Text(String(localized: "\(session.library.count) audiobooks", bundle: .saezuriApp))
                             .font(.callout).foregroundStyle(.secondary)
                     }
                 }
                 Spacer()
                 Button {
                     OpenMedia.choose(["m4b", "srt", "epub"], for: session, allowsMultiple: true)
-                } label: { Label(String(localized: "Open Files…", bundle: .module), systemImage: "plus") }
-                    .buttonStyle(.glass).buttonBorderShape(.capsule).help(String(localized: "Open Files…  ⌘O", bundle: .module))
+                } label: { Label(String(localized: "Open Files…", bundle: .saezuriApp), systemImage: "plus") }
+                    .buttonStyle(.glass).buttonBorderShape(.capsule).help(String(localized: "Open Files…  ⌘O", bundle: .saezuriApp))
                 settingsButton
             }
             HStack {
                 if session.liveCaptions != nil {
-                    Button(String(localized: "Live Captions", bundle: .module), systemImage: "waveform", action: session.showLiveCaptions)
-                    Button(String(localized: "Stop Live Captions", bundle: .module), action: session.stopLiveCaptions)
+                    Button(String(localized: "Live Captions", bundle: .saezuriApp), systemImage: "waveform", action: session.showLiveCaptions)
+                    Button(String(localized: "Stop Live Captions", bundle: .saezuriApp), action: session.stopLiveCaptions)
                 } else {
-                    Button(String(localized: "Start Live Captions", bundle: .module), systemImage: "waveform", action: session.startLiveCaptions)
+                    Button(String(localized: "Start Live Captions", bundle: .saezuriApp), systemImage: "waveform", action: session.startLiveCaptions)
                         .accessibilityIdentifier("start-live-captions")
                 }
             }.buttonStyle(.glass)
             if session.library.isEmpty {
                 ContentUnavailableView {
-                    Label(String(localized: "No Audiobooks", bundle: .module), systemImage: "books.vertical")
+                    Label(String(localized: "No Audiobooks", bundle: .saezuriApp), systemImage: "books.vertical")
                 } description: {
-                    Text(String(localized: "Open or drop an M4B file. You can also include an SRT or EPUB.", bundle: .module))
+                    Text(String(localized: "Open or drop an M4B file. You can also include an SRT or EPUB.", bundle: .saezuriApp))
                 }
             } else {
                 LibraryView(books: session.library, selection: session.currentBook?.id,
@@ -172,9 +172,9 @@ struct PlayerView: View {
             .contentShape(.capsule)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(String(localized: "Expand Now Playing, \(session.title)", bundle: .module))
+        .accessibilityLabel(String(localized: "Expand Now Playing, \(session.title)", bundle: .saezuriApp))
         .accessibilityIdentifier("expand-player")
-        .help(String(localized: "Expand Now Playing", bundle: .module))
+        .help(String(localized: "Expand Now Playing", bundle: .saezuriApp))
         .overlay(alignment: .trailing) {
             playPauseButton.padding(.trailing, 48)
         }
@@ -185,13 +185,13 @@ struct PlayerView: View {
         let artSize = min(214, max(132, size.height * 0.39))
         return VStack(spacing: size.height < 410 ? 6 : 14) {
             HStack {
-                Button(action: session.showLibrary) { Label(String(localized: "Back to Library", bundle: .module), systemImage: "chevron.down") }
+                Button(action: session.showLibrary) { Label(String(localized: "Back to Library", bundle: .saezuriApp), systemImage: "chevron.down") }
                     .buttonStyle(.glass).buttonBorderShape(.capsule).keyboardShortcut(.cancelAction)
                     .accessibilityIdentifier("collapse-player")
                 Spacer()
                 settingsButton
             }
-            .overlay { Text(String(localized: "Now Playing", bundle: .module)).font(.headline).foregroundStyle(.secondary).allowsHitTesting(false) }
+            .overlay { Text(String(localized: "Now Playing", bundle: .saezuriApp)).font(.headline).foregroundStyle(.secondary).allowsHitTesting(false) }
             if wide {
                 HStack(spacing: 26) {
                     VStack(spacing: 16) {
@@ -232,7 +232,7 @@ struct PlayerView: View {
         VStack(alignment: alignment, spacing: 4) {
             Text(session.title).font(.title2.bold()).lineLimit(2)
                 .multilineTextAlignment(alignment == .center ? .center : .leading)
-            Text(String(localized: "\(session.cueCount) captions", bundle: .module))
+            Text(String(localized: "\(session.cueCount) captions", bundle: .saezuriApp))
                 .font(.callout).foregroundStyle(.secondary)
         }
     }
@@ -240,10 +240,10 @@ struct PlayerView: View {
     private var transcriptSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                Text(String(localized: "Transcript", bundle: .module)).font(.headline)
+                Text(String(localized: "Transcript", bundle: .saezuriApp)).font(.headline)
                 Spacer()
                 Menu {
-                    Picker(String(localized: "Caption Source", bundle: .module), selection: Binding(get: { session.source.kind }, set: { kind in
+                    Picker(String(localized: "Caption Source", bundle: .saezuriApp), selection: Binding(get: { session.source.kind }, set: { kind in
                         switch kind {
                         case .srt: if let srt = session.currentBook?.srt { session.useImported(srt) }
                         case .epub: if let epub = session.currentBook?.epub { session.useImported(epub) }
@@ -259,12 +259,12 @@ struct PlayerView: View {
                         }
                     }.pickerStyle(.inline)
                     Divider()
-                    Button(String(localized: "Import SRT or EPUB…", bundle: .module)) { OpenMedia.choose(["srt", "epub"], for: session, allowsMultiple: true) }
+                    Button(String(localized: "Import SRT or EPUB…", bundle: .saezuriApp)) { OpenMedia.choose(["srt", "epub"], for: session, allowsMultiple: true) }
                 } label: { Label(session.source.label, systemImage: "captions.bubble") }
-                .accessibilityLabel(String(localized: "Caption Source, \(session.source.label)", bundle: .module))
-                .help(String(localized: "Caption Source · \(session.status)", bundle: .module))
+                .accessibilityLabel(String(localized: "Caption Source, \(session.source.label)", bundle: .saezuriApp))
+                .help(String(localized: "Caption Source · \(session.status)", bundle: .saezuriApp))
                 .fixedSize()
-                Toggle(String(localized: "Floating Captions", bundle: .module), isOn: Binding(get: { overlay.shown }, set: { if $0 != overlay.shown { overlay.toggle() } }))
+                Toggle(String(localized: "Floating Captions", bundle: .saezuriApp), isOn: Binding(get: { overlay.shown }, set: { if $0 != overlay.shown { overlay.toggle() } }))
                     .toggleStyle(.switch).controlSize(.small)
             }
             if session.generating && session.duration > 0 && session.processed > 0 {
@@ -278,7 +278,7 @@ struct PlayerView: View {
                     .equatable()
                     .id(session.generationID)
             } else {
-                Text(session.status.isEmpty ? String(localized: "Waiting for captions…", bundle: .module) : session.status)
+                Text(session.status.isEmpty ? String(localized: "Waiting for captions…", bundle: .saezuriApp) : session.status)
                     .font(.callout).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -292,7 +292,7 @@ struct PlayerView: View {
                 .font(.headline).frame(width: 22, height: 25)
         }
         .buttonStyle(.glassProminent).buttonBorderShape(.circle)
-        .accessibilityLabel(session.playing ? String(localized: "Pause", bundle: .module) : String(localized: "Play", bundle: .module))
+        .accessibilityLabel(session.playing ? String(localized: "Pause", bundle: .saezuriApp) : String(localized: "Play", bundle: .saezuriApp))
         .accessibilityIdentifier("play-pause")
     }
 
@@ -304,9 +304,9 @@ struct PlayerView: View {
                 Text(Self.clock(session.duration))
             }.font(.caption.monospacedDigit()).foregroundStyle(.secondary)
             HStack(spacing: 20) {
-                transport("backward.end.fill", String(localized: "Previous Sentence", bundle: .module), enabled: session.canGoBack) { session.jump(forward: false) }
+                transport("backward.end.fill", String(localized: "Previous Sentence", bundle: .saezuriApp), enabled: session.canGoBack) { session.jump(forward: false) }
                 playPauseButton
-                transport("forward.end.fill", String(localized: "Next Sentence", bundle: .module), enabled: session.canGoForward) { session.jump(forward: true) }
+                transport("forward.end.fill", String(localized: "Next Sentence", bundle: .saezuriApp), enabled: session.canGoForward) { session.jump(forward: true) }
             }
             .frame(maxWidth: .infinity)
             .overlay(alignment: .trailing) {
@@ -318,7 +318,7 @@ struct PlayerView: View {
     }
 
     private var playbackSpeedButton: some View {
-        let name = String(localized: "Playback Speed", bundle: .module)
+        let name = String(localized: "Playback Speed", bundle: .saezuriApp)
         let label = PlayerSession.rateLabel(session.playbackRate)
         let rate = Binding(get: { session.playbackRate }, set: { _ = session.setRate($0) })
         let range = PlayerSession.rateRange
@@ -346,7 +346,7 @@ struct PlayerView: View {
                     Text(PlayerSession.rateLabel(range.lowerBound))
                     Spacer()
                     Button(PlayerSession.rateLabel(1)) { session.setRate(1) }
-                        .accessibilityLabel(String(localized: "Normal Speed", bundle: .module))
+                        .accessibilityLabel(String(localized: "Normal Speed", bundle: .saezuriApp))
                     Spacer()
                     Text(PlayerSession.rateLabel(range.upperBound))
                 }
@@ -366,7 +366,7 @@ struct PlayerView: View {
             adjusting = started
         })
         .disabled(session.duration <= 0)
-        .accessibilityLabel(String(localized: "Playback Position", bundle: .module))
+        .accessibilityLabel(String(localized: "Playback Position", bundle: .saezuriApp))
     }
 
     private func transport(_ symbol: String, _ name: String, enabled: Bool, action: @escaping () -> Void) -> some View {

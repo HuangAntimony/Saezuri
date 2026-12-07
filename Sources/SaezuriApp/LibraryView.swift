@@ -21,14 +21,14 @@ struct LibraryView: View {
                             VStack(alignment: .leading, spacing: 6) {
                                 Text(book.title).font(.title3.weight(.semibold)).lineLimit(2)
                                 let source = CaptionSource.label(for: book.activeSource)
-                                let captions = String(localized: "\(book.cueCount) captions", bundle: .module)
+                                let captions = String(localized: "\(book.cueCount) captions", bundle: .saezuriApp)
                                 Text(verbatim: "\(source) · \(captions)")
                                     .font(.callout).foregroundStyle(.secondary).lineLimit(1)
                             }
                             Spacer(minLength: 6)
                             if selected {
                                 Image(systemName: "waveform").foregroundStyle(.tint)
-                                    .accessibilityLabel(String(localized: "Current Audiobook", bundle: .module))
+                                    .accessibilityLabel(String(localized: "Current Audiobook", bundle: .saezuriApp))
                             }
                             if duration > 0 {
                                 VStack(alignment: .trailing, spacing: 6) {
