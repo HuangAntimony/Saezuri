@@ -155,8 +155,8 @@ final class PlayerSession: ObservableObject {
             await predecessor?.value
             guard !Task.isCancelled else { return }
             do {
-                try await runner({ [weak self] cue, final in
-                    await self?.receiveLive(cue, final: final, session: live)
+                try await runner({ [weak self] cues, final in
+                    await self?.receiveLive(cues, final: final, session: live)
                 }, { [weak self] status in
                     await self?.updateLiveStatus(status, session: live)
                 })
@@ -172,8 +172,8 @@ final class PlayerSession: ObservableObject {
         lastSpeechJob = task
     }
 
-    private func receiveLive(_ cue: SubtitleCue, final: Bool, session: LiveCaptionSession) {
-        guard liveCaptions === session, let value = session.receive(cue, isFinal: final) else { return }
+    private func receiveLive(_ cues: [SubtitleCue], final: Bool, session: LiveCaptionSession) {
+        guard liveCaptions === session, let value = session.receive(cues, isFinal: final) else { return }
         overlay.showLiveCaption(value.text, isFinal: value.isFinal)
     }
 

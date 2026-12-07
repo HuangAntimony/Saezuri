@@ -2,7 +2,8 @@ import AVFoundation
 import Speech
 
 public enum LiveTranscription {
-    public typealias ResultHandler = @Sendable (SubtitleCue, Bool) async -> Void
+    /// All display lines from one Speech result, delivered together so a revision can replace them.
+    public typealias ResultHandler = @Sendable ([SubtitleCue], Bool) async -> Void
     public typealias StatusHandler = @Sendable (String) async -> Void
     public typealias Runner = (@escaping ResultHandler, @escaping StatusHandler) async throws -> Void
 
@@ -14,7 +15,7 @@ public enum LiveTranscription {
         let timed = runs.contains { $0.end > $0.start } ? runs : [
             SpeechTiming(start: start, end: end, text: runs.map(\.text).joined(), isEstimated: true)
         ]
-        var segmenter = JapaneseSentenceBuffer()
+        var segmenter = JapaneseSentenceBuffer(style: .liveCaption)
         let completed = segmenter.consume(timed, through: end).cues
         return completed + segmenter.finish()
     }
@@ -34,13 +35,8 @@ public enum LiveTranscription {
                             try Task.checkCancellation()
                             let start = result.range.start.seconds, end = result.range.end.seconds
                             let lines = phrases(JapaneseTranscription.timings(for: result), start: start, end: end)
-                            if lines.isEmpty {
-                                await onResult(SubtitleCue(start: start, end: end, text: ""), result.isFinal)
-                            } else if result.isFinal {
-                                for line in lines { await onResult(line, true) }
-                            } else if let current = lines.last {
-                                await onResult(current, false)
-                            }
+                            await onResult(lines.isEmpty ? [SubtitleCue(start: start, end: end, text: "")] : lines,
+                                           result.isFinal)
                         }
                         capture.finish(throwing: nil)
                     } catch {

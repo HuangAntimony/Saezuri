@@ -19,7 +19,7 @@ public enum JapaneseTranscription {
             $0.language.languageCode?.identifier == "ja"
         }) else { throw Failure.unavailable }
         let recognizer = SpeechTranscriber(locale: locale, transcriptionOptions: [],
-                                           reportingOptions: live ? [.volatileResults] : [], attributeOptions: [.audioTimeRange])
+                                           reportingOptions: live ? [.volatileResults, .fastResults] : [], attributeOptions: [.audioTimeRange])
         try Task.checkCancellation()
         _ = try await AssetInventory.reserve(locale: locale)
         if let install = try await AssetInventory.assetInstallationRequest(supporting: [recognizer]) {
@@ -91,26 +91,43 @@ public enum JapaneseTranscription {
 // An Apple Speech final result fixes the words and their times, but it can end
 // halfway through a sentence. Keep that tail until a spoken boundary arrives.
 struct JapaneseSentenceBuffer {
+    enum Style {
+        case narration, liveCaption
+
+        var pause: Double { self == .liveCaption ? 0.6 : 1.5 }
+        var duration: Double { self == .liveCaption ? 6 : 20 }
+        var characters: Int { self == .liveCaption ? 28 : 96 }
+    }
+
+    private let style: Style
     private var text = ""
     private var timings: [SpeechTiming] = []
     private var start: Double?
     private var end = 0.0
     private var terminated = false
 
+    init(style: Style = .narration) { self.style = style }
+
     mutating func consume(_ runs: [SpeechTiming], through: Double, duration: Double = .infinity)
         -> (cues: [SubtitleCue], checkpoint: Double) {
         var cues: [SubtitleCue] = []
         for run in runs {
-            let count = Double(run.text.count)
+            let characters = run.text.count
+            let count = Double(characters)
             let runStart = min(duration, run.start), runEnd = min(duration, run.end)
+            // Move a whole recognized word to the next live line if it would otherwise be cut in two.
+            let wrapWord = style == .liveCaption && !run.isEstimated
+                && characters <= style.characters && text.count + characters > style.characters
             var fragment = ""
             for (index, character) in run.text.enumerated() {
                 let lower = runStart + (runEnd - runStart) * Double(index) / count
                 let upper = runStart + (runEnd - runStart) * Double(index + 1) / count
                 let terminal = "。！？!?".contains(character)
-                let closing = terminal || "」』）】”’".contains(character)
+                let comma = style == .liveCaption && "、，,".contains(character)
+                let closing = terminal || comma || "」』）】”’".contains(character)
                 if let start, !closing, !character.isWhitespace,
-                   terminated || lower - end >= 1.5 || lower - start >= 20 || text.count >= 96 {
+                   terminated || lower - end >= style.pause || lower - start >= style.duration
+                    || text.count >= style.characters || (index == 0 && wrapWord) {
                     if !fragment.isEmpty { timings.append(run.fragment(fragment)) }
                     fragment = ""
                     flush(into: &cues)
@@ -120,13 +137,13 @@ struct JapaneseSentenceBuffer {
                 text.append(character)
                 fragment.append(character)
                 end = upper
-                terminated = terminated || terminal
+                terminated = terminated || terminal || (comma && text.count >= 10)
             }
             if !fragment.isEmpty { timings.append(run.fragment(fragment)) }
         }
         // An entirely untimed run can still use the enclosing result's end.
         if let start, end <= start { end = max(start, through) }
-        if terminated || through - end >= 1.5 { flush(into: &cues) }
+        if terminated || through - end >= style.pause { flush(into: &cues) }
         // A cancelled job re-recognizes the pending words from their first frame.
         return (cues, min(through, start ?? through))
     }

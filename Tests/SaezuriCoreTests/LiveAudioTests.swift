@@ -1,4 +1,5 @@
 import AVFoundation
+import Synchronization
 import Testing
 @testable import SaezuriCore
 
@@ -9,6 +10,26 @@ struct LiveAudioTests {
         let lines = LiveTranscription.phrases(runs, start: 1, end: 3)
         #expect(lines.map(\.text) == ["今日は。", "元気ですか？"])
         #expect(lines.map(\.start) == [1, 2])
+    }
+
+    @Test func liveCaptionsBreakAtClausesAndShortPauses() {
+        let runs = [SpeechTiming(start: 0, end: 2, text: "「その日の話を聞いてみると、"),
+                    SpeechTiming(start: 2, end: 3, text: "楽しかった」"),
+                    SpeechTiming(start: 3.7, end: 5, text: "ということです。")]
+        let lines = LiveTranscription.phrases(runs, start: 0, end: 5)
+        #expect(lines.map(\.text) == runs.map(\.text))
+        #expect(lines.map(\.start) == [0, 2, 3.7])
+    }
+
+    @Test func longUnpunctuatedLiveSpeechFitsInShortCaptions() {
+        let speech = String(repeating: "そんなことを話していました", count: 7)
+        for end in [18.0, 34.0] {
+            let lines = LiveTranscription.phrases([SpeechTiming(start: 0, end: 0, text: speech)],
+                                                  start: 10, end: end)
+            #expect(lines.map(\.text).joined() == speech)
+            #expect(lines.allSatisfy { $0.text.count <= 28 && $0.end - $0.start < 6.4 })
+            #expect(lines.first?.start == 10 && lines.last?.end == end)
+        }
     }
 
     @Test func capturesSpeechFromEveryDeviceStream() throws {
@@ -57,6 +78,7 @@ struct StreamingSpeechAcceptance {
         let packets: AsyncThrowingStream<LiveAudioPacket, Error>
         let sender: AsyncThrowingStream<LiveAudioPacket, Error>.Continuation
         private var producer: Task<Void, Never>?
+        let paused = Mutex(false)
 
         init() { (packets, sender) = AsyncThrowingStream.makeStream() }
         func start() throws {
@@ -76,7 +98,7 @@ struct StreamingSpeechAcceptance {
                             let pcm = try #require(AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(rate / 10)))
                             try file.read(into: pcm)
                             buffer = pcm
-                        }
+                        } else if tick == 70 { self.paused.withLock { $0 = true } }
                         sender.yield(LiveAudioPacket(buffer: buffer, time: Double(tick) / 10))
                         try await Task.sleep(for: .milliseconds(75))
                     }
@@ -90,18 +112,22 @@ struct StreamingSpeechAcceptance {
 
     @Test func japaneseSpeechFinalizesWhileTheExternalPlayerIsPaused() async throws {
         actor Heard {
-            var partial = false
+            var draftSecondsDuringPlayback = Set<Int>()
             var text = ""
-            func add(_ cue: SubtitleCue, final: Bool) -> Bool {
-                if final { text += cue.text } else { partial = true }
+            func add(_ cues: [SubtitleCue], final: Bool, paused: Bool) -> Bool {
+                if final {
+                    text += cues.map(\.text).joined()
+                } else if !paused, let last = cues.last, !last.text.isEmpty {
+                    draftSecondsDuringPlayback.insert(Int(last.end))
+                }
                 return text.contains("体育") || text.contains("休ませて")
             }
         }
         let heard = Heard(), source = PausedPlayer()
-        try await LiveTranscription.run(capture: source, onResult: { cue, final in
-            if await heard.add(cue, final: final) { source.finish(throwing: nil) }
+        try await LiveTranscription.run(capture: source, onResult: { cues, final in
+            if await heard.add(cues, final: final, paused: source.paused.withLock { $0 }) { source.finish(throwing: nil) }
         }, onStatus: { _ in })
-        #expect(await heard.partial)
+        #expect(await heard.draftSecondsDuringPlayback.count >= 2)
         #expect(await !heard.text.isEmpty)
     }
 }

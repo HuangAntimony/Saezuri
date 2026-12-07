@@ -22,7 +22,7 @@ struct LiveCaptionView: View {
                 Button(action: settings) { Image(systemName: "gearshape") }
                     .accessibilityLabel(String(localized: "Settings", bundle: .module))
             }.buttonStyle(.glass)
-            if live.lines.isEmpty && live.draft.isEmpty {
+            if live.lines.isEmpty && live.draftLines.isEmpty {
                 ContentUnavailableView {
                     Label(live.status, systemImage: "waveform")
                 } description: {
@@ -39,13 +39,15 @@ struct LiveCaptionView: View {
                                     Text(line.text).textSelection(.enabled)
                                 }
                             }
-                            if !live.draft.isEmpty { Text(live.draft).foregroundStyle(.secondary) }
+                            ForEach(live.draftLines.indices, id: \.self) { index in
+                                Text(live.draftLines[index].text).foregroundStyle(.secondary)
+                            }
                             Color.clear.frame(height: 1).id("latest")
                         }.frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .onScrollPhaseChange { _, phase in if phase == .interacting { following = false } }
                     .onChange(of: live.lines.count, initial: true) { if following { reader.scrollTo("latest", anchor: .bottom) } }
-                    .onChange(of: live.draft) { if following { reader.scrollTo("latest", anchor: .bottom) } }
+                    .onChange(of: live.draftLines) { if following { reader.scrollTo("latest", anchor: .bottom) } }
                     .overlay(alignment: .bottomTrailing) {
                         if !following {
                             Button(String(localized: "Back to Latest", bundle: .module)) {
