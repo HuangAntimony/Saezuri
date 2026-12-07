@@ -35,12 +35,21 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          build="${GITHUB_RUN_NUMBER}.${GITHUB_RUN_ATTEMPT}"
+          build="${GITHUB_SHA:0:12}"
           tag="build-$build"
           asset="Saezuri-macOS-arm64.zip"
-          gh release create "$tag" "$RUNNER_TEMP/$asset" \
-            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --prerelease --latest=false --title "Saezuri build $build" \
-            --notes "For Apple silicon Macs running macOS 26 or later. Built from $GITHUB_SHA."
+          if release=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft,assets); then
+            if jq -e '.isDraft' <<< "$release" >/dev/null; then
+              gh release upload "$tag" "$RUNNER_TEMP/$asset" --repo "$GITHUB_REPOSITORY" --clobber
+              gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false
+            else
+              jq -e --arg asset "$asset" 'any(.assets[]; .name == $asset and .state == "uploaded")' <<< "$release" >/dev/null
+            fi
+          else
+            gh release create "$tag" "$RUNNER_TEMP/$asset" \
+              --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+              --prerelease --latest=false --title "Saezuri $build" \
+              --notes "For Apple silicon Macs running macOS 26 or later. Built from $GITHUB_SHA."
+          fi
           printf '[Download %s](%s/%s/releases/download/%s/%s)\n' \
             "$asset" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$tag" "$asset" >> "$GITHUB_STEP_SUMMARY"
