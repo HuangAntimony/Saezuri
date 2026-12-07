@@ -338,8 +338,10 @@ struct PlayerView: View {
                 }
                 .accessibilityLabel(name)
                 .accessibilityValue(PlayerSession.rateLabel(rate.wrappedValue))
-                Slider(value: rate, in: range, step: step)
-                    .accessibilityLabel(name)
+                Slider(value: Binding(get: { rate.wrappedValue }, set: {
+                    rate.wrappedValue = ($0 / step).rounded() * step
+                }), in: range)
+                .accessibilityLabel(name)
                 HStack {
                     Text(PlayerSession.rateLabel(range.lowerBound))
                     Spacer()
