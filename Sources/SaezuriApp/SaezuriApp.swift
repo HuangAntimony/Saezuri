@@ -7,7 +7,7 @@ enum SaezuriApplication {
         let app = NSApplication.shared
         let delegate = AppDelegate()
         app.delegate = delegate
-        app.setActivationPolicy(.regular)
+        app.setActivationPolicy(.accessory)
         withExtendedLifetime(delegate) { app.run() }
     }
 }
@@ -34,8 +34,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
         window.setFrameAutosaveName("SaezuriPlayer")
         configureMenu()
         statusItem = PlayerStatusItem(session: session, showPlayer: { [weak self] in self?.showPlayer() })
-        window.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        showPlayer()
         // Finder supplies open-document events. Explicit paths also work when
         // starting the bundled executable from a terminal.
         let paths = CommandLine.arguments.dropFirst().filter { !$0.hasPrefix("-") && FileManager.default.fileExists(atPath: $0) }
@@ -49,7 +48,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        window?.makeKeyAndOrderFront(nil)
+        showPlayer()
         return true
     }
 
@@ -118,6 +117,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
         }
     }
     @objc private func showPlayer() {
+        guard let window else { return }
         NSApp.activate(ignoringOtherApps: true)
         window.deminiaturize(nil)
         window.makeKeyAndOrderFront(nil)

@@ -11,6 +11,7 @@
 <key>CFBundleVersion</key><string>2</string>
 <key>CFBundleDevelopmentRegion</key><string>en</string>
 <key>LSMinimumSystemVersion</key><string>26.0</string>
+<key>LSUIElement</key><true/>
 <key>NSHighResolutionCapable</key><true/>
 <key>NSSpeechRecognitionUsageDescription</key><string>Saezuri uses on-device Japanese speech recognition for audiobooks and live captions.</string>
 <key>NSAudioCaptureUsageDescription</key><string>Saezuri listens to audio from other apps to show live Japanese captions.</string>
