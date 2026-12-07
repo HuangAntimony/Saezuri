@@ -9,6 +9,24 @@ import Testing
 @Suite(.serialized)
 @MainActor
 struct LibraryPlaybackTests {
+    @Test func finePlaybackRatesAcceptSystemFloatPrecisionAndPersist() throws {
+        _ = NSApplication.shared
+        let suite = UUID().uuidString
+        let prefs = try #require(UserDefaults(suiteName: suite))
+        defer { prefs.removePersistentDomain(forName: suite) }
+        prefs.set(1.75, forKey: "playbackRate")
+        let session = PlayerSession(overlay: CaptionOverlay(defaults: prefs), defaults: prefs)
+        defer { session.stop() }
+        #expect(session.playbackRate == 1.75)
+        #expect(session.setRate(Double(Float(1.15))))
+        #expect(session.playbackRate == 1.15)
+        #expect(prefs.double(forKey: "playbackRate") == 1.15)
+        #expect(session.player.defaultRate == Float(1.15) && session.player.rate == 0)
+        #expect(!session.setRate(1.17))
+        #expect(!session.setRate(3.05))
+        #expect(session.playbackRate == 1.15)
+    }
+
     @Test(.enabled(if: ProcessInfo.processInfo.environment["SAEZURI_BOOK_TESTS"] == "1"))
     func statusItemImportsLibraryResumeAndOverlay() async throws {
         _ = NSApplication.shared
@@ -97,6 +115,21 @@ struct LibraryPlaybackTests {
         #expect(panel.isVisible && panel.ignoresMouseEvents)
         let menu = try #require(status.item.menu)
         status.menuNeedsUpdate(menu)
+        let bookIndex = menu.indexOfItem(withTitle: session.title)
+        let speedIndex = menu.items.firstIndex { $0.submenu?.title == String(localized: "Playback Speed", bundle: .module) }
+        let liveIndex = menu.indexOfItem(withTitle: String(localized: "Start Live Captions", bundle: .module))
+        let speed = try #require(speedIndex)
+        #expect(bookIndex >= 0 && bookIndex < speed && speed < liveIndex)
+        #expect(menu.item(at: speed + 1)?.isSeparatorItem == true)
+        let settingsIndex = menu.indexOfItem(withTitle: String(localized: "Settings…", bundle: .module))
+        #expect(menu.item(at: settingsIndex - 1)?.isSeparatorItem == true)
+        #expect(menu.item(at: settingsIndex + 1)?.title == String(localized: "Quit Saezuri", bundle: .module))
+        let speedMenu = try #require(menu.item(at: speed)?.submenu)
+        let increment = PlayerSession.rateLabel(0.05)
+        let faster = speedMenu.indexOfItem(withTitle: String(localized: "Faster by \(increment)", bundle: .module))
+        try #require(faster >= 0)
+        speedMenu.performActionForItem(at: faster)
+        #expect(session.playbackRate == 1.05 && session.player.rate == 0)
         menu.performActionForItem(at: menu.indexOfItem(withTitle: String(localized: "Open Library", bundle: .module)))
         #expect(session.page == .library && !session.playing && abs(session.position - 15) < 0.1)
         menu.performActionForItem(at: menu.indexOfItem(withTitle: String(localized: "Settings…", bundle: .module)))
@@ -137,10 +170,10 @@ struct LibraryPlaybackTests {
         }
         menu.performActionForItem(at: menu.indexOfItem(withTitle: String(localized: "Hide Captions When Paused", bundle: .module)))
         #expect(!panel.isVisible)
-        #expect(session.setRate(1.75))
+        #expect(session.setRate(1.15))
         #expect(session.player.rate == 0)
         session.setPlaying(true)
-        try await wait("倍速播放恢复字幕") { session.player.rate == 1.75 && panel.isVisible }
+        try await wait("倍速播放恢复字幕") { session.player.rate == Float(1.15) && panel.isVisible }
         overlay.toggle()
         session.setPlaying(false)
         session.setPlaying(true)
@@ -184,7 +217,7 @@ struct LibraryPlaybackTests {
         let again = PlayerSession(overlay: CaptionOverlay(defaults: prefs), defaults: prefs, store: store)
         again.player.isMuted = true
         defer { again.stop() }
-        #expect(again.library.count == 2 && again.playbackRate == 1.75)
+        #expect(again.library.count == 2 && again.playbackRate == 1.15)
         #expect(again.page == .library && again.audioURL == nil && !again.playerExpanded)
         #expect(again.overlay.locked && again.overlay.hideWhenPaused)
         #expect(again.overlay.style == overlay.style)

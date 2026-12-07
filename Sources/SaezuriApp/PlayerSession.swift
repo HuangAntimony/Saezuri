@@ -37,7 +37,9 @@ enum PlayerPage {
 
 @MainActor
 final class PlayerSession: ObservableObject {
-    static let rates = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3.0]
+    static let rateRange = 0.5...3.0
+    static let rateStep = 0.05
+    static let ratePresets = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3.0]
     static func rateLabel(_ rate: Double) -> String { rate.formatted() + "×" }
     @Published private(set) var playbackRate: Double
     @Published private(set) var audioURL: URL?
@@ -109,7 +111,7 @@ final class PlayerSession: ObservableObject {
         library = history.books()
         self.store = store
         let savedRate = defaults.double(forKey: "playbackRate")
-        playbackRate = Self.rates.contains(savedRate) ? savedRate : 1
+        playbackRate = Self.supportedRate(savedRate) ?? 1
         if let data = defaults.data(forKey: "unassignedCaptionSources"),
            let records = try? JSONDecoder().decode([ImportedCompanion].self, from: data), let first = records.first {
             pendingImport = (UUID(), first.source(in: store), Task { records })
@@ -509,8 +511,20 @@ final class PlayerSession: ObservableObject {
         if !active { savePosition() }
     }
 
-    @discardableResult func setRate(_ value: Double) -> Bool {
-        guard Self.rates.contains(value) else { return false }
+    private static func supportedRate(_ value: Double) -> Double? {
+        let stepsPerUnit = 1 / rateStep
+        let rate = (value * stepsPerUnit).rounded() / stepsPerUnit
+        // MediaPlayer gives us a Float, which cannot represent most decimal rates exactly.
+        return rateRange.contains(rate) && abs(value - rate) < 0.000001 ? rate : nil
+    }
+
+    func rate(offsetBySteps steps: Int) -> Double? {
+        Self.supportedRate(playbackRate + Double(steps) * Self.rateStep)
+    }
+
+    @discardableResult func setRate(_ proposedRate: Double) -> Bool {
+        guard let value = Self.supportedRate(proposedRate) else { return false }
+        guard playbackRate != value else { return true }
         playbackRate = value
         history.defaults.set(value, forKey: "playbackRate")
         player.defaultRate = Float(value)
@@ -602,7 +616,7 @@ final class PlayerSession: ObservableObject {
         bind(c.togglePlayPauseCommand) { session, _ in session.setPlaying(!session.playing); return true }
         bind(c.previousTrackCommand) { session, _ in session.jump(forward: false) }
         bind(c.nextTrackCommand) { session, _ in session.jump(forward: true) }
-        c.changePlaybackRateCommand.supportedPlaybackRates = Self.rates.map { NSNumber(value: $0) }
+        c.changePlaybackRateCommand.supportedPlaybackRates = Self.ratePresets.map { NSNumber(value: $0) }
         bind(c.changePlaybackRateCommand) { session, event in
             guard let event = event as? MPChangePlaybackRateCommandEvent else { return false }
             return session.setRate(Double(event.playbackRate))

@@ -26,6 +26,7 @@ struct PlayerView: View {
     @ObservedObject var overlay: CaptionOverlay
     @ViewState private var adjusting = false
     @ViewState private var scrub = 0.0
+    @ViewState private var showingPlaybackSpeed = false
     @Namespace private var artworkLayout
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var canvas: Color { Color(nsColor: .windowBackgroundColor) }
@@ -309,14 +310,49 @@ struct PlayerView: View {
             }
             .frame(maxWidth: .infinity)
             .overlay(alignment: .trailing) {
-                Picker(String(localized: "Playback Speed", bundle: .module), selection: Binding(get: { session.playbackRate }, set: { _ = session.setRate($0) })) {
-                    ForEach(PlayerSession.rates, id: \.self) { rate in Text(PlayerSession.rateLabel(rate)).tag(rate) }
-                }
-                .labelsHidden().fixedSize().help(String(localized: "Playback Speed", bundle: .module))
+                playbackSpeedButton
             }
         }
         .padding(.horizontal, 18).padding(.vertical, 8)
         .glassEffect(.regular, in: .rect(cornerRadius: 20))
+    }
+
+    private var playbackSpeedButton: some View {
+        let name = String(localized: "Playback Speed", bundle: .module)
+        let label = PlayerSession.rateLabel(session.playbackRate)
+        let rate = Binding(get: { session.playbackRate }, set: { _ = session.setRate($0) })
+        let range = PlayerSession.rateRange
+        let step = PlayerSession.rateStep
+        return Button { showingPlaybackSpeed.toggle() } label: {
+            Text(label).monospacedDigit()
+        }
+        .buttonStyle(.glass)
+        .fixedSize()
+        .help(name)
+        .accessibilityLabel(name)
+        .accessibilityValue(label)
+        .popover(isPresented: $showingPlaybackSpeed, arrowEdge: .bottom) {
+            VStack(alignment: .leading, spacing: 10) {
+                Stepper(value: rate, in: range, step: step) {
+                    Text(PlayerSession.rateLabel(rate.wrappedValue)).monospacedDigit()
+                }
+                .accessibilityLabel(name)
+                .accessibilityValue(PlayerSession.rateLabel(rate.wrappedValue))
+                Slider(value: rate, in: range, step: step)
+                    .accessibilityLabel(name)
+                HStack {
+                    Text(PlayerSession.rateLabel(range.lowerBound))
+                    Spacer()
+                    Button(PlayerSession.rateLabel(1)) { session.setRate(1) }
+                        .accessibilityLabel(String(localized: "Normal Speed", bundle: .module))
+                    Spacer()
+                    Text(PlayerSession.rateLabel(range.upperBound))
+                }
+                .font(.caption.monospacedDigit())
+            }
+            .padding(14)
+            .frame(width: 244)
+        }
     }
 
     private var seekSlider: some View {

@@ -54,6 +54,10 @@
 "Playback" = "播放";
 "Playback Position" = "播放进度";
 "Playback Speed" = "播放倍速";
+"Playback Speed · %@" = "播放倍速 · %@";
+"Slower by %@" = "减慢 %@";
+"Faster by %@" = "加快 %@";
+"Normal Speed" = "正常倍速";
 "Preparing captions…" = "正在准备字幕…";
 "Previous Sentence" = "上一句";
 "Quit Saezuri" = "退出 Saezuri";

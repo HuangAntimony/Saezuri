@@ -39,6 +39,12 @@ final class PlayerStatusItem: NSObject, NSMenuDelegate, NSMenuItemValidation {
         menu.removeAllItems()
         action(String(localized: "Open Library", bundle: .module), #selector(showLibrary), in: menu)
         action(String(localized: "Open Files…", bundle: .module), #selector(openFiles), in: menu)
+        if session.audioURL != nil {
+            menu.addItem(.separator())
+            action(session.title, #selector(show), in: menu)
+            action(session.playing ? String(localized: "Pause", bundle: .module) : String(localized: "Play", bundle: .module), #selector(togglePlayback), in: menu)
+            addSpeedMenu(to: menu)
+        }
         menu.addItem(.separator())
         if let failure = session.liveFailure {
             menu.addItem(withTitle: failure, action: nil, keyEquivalent: "")
@@ -49,27 +55,37 @@ final class PlayerStatusItem: NSObject, NSMenuDelegate, NSMenuItemValidation {
         if listening {
             action(String(localized: "Show Live Transcript", bundle: .module), #selector(showLive), in: menu)
         }
-        if session.audioURL != nil {
-            action(session.title, #selector(show), in: menu)
-            action(session.playing ? String(localized: "Pause", bundle: .module) : String(localized: "Play", bundle: .module), #selector(togglePlayback), in: menu)
-        }
-        let speedTitle = String(localized: "Playback Speed", bundle: .module)
-        let speeds = NSMenu(title: speedTitle)
-        for rate in PlayerSession.rates {
-            let option = action(PlayerSession.rateLabel(rate), #selector(changeRate(_:)), in: speeds)
-            option.representedObject = rate
-            option.state = session.playbackRate == rate ? .on : .off
-        }
-        let rateItem = NSMenuItem(title: speedTitle, action: nil, keyEquivalent: "")
-        rateItem.submenu = speeds
-        menu.addItem(rateItem)
         menu.addItem(.separator())
         action(String(localized: "Show Captions", bundle: .module), #selector(showCaptions), in: menu).state = session.overlay.shown ? .on : .off
         action(String(localized: "Lock Caption Window", bundle: .module), #selector(lock), in: menu).state = session.overlay.locked ? .on : .off
         action(String(localized: "Hide Captions When Paused", bundle: .module), #selector(autoHide), in: menu).state = session.overlay.hideWhenPaused ? .on : .off
-        action(String(localized: "Settings…", bundle: .module), #selector(settings), in: menu)
         menu.addItem(.separator())
+        action(String(localized: "Settings…", bundle: .module), #selector(settings), in: menu)
         menu.addItem(withTitle: String(localized: "Quit Saezuri", bundle: .module), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q").target = NSApp
+    }
+
+    private func addSpeedMenu(to menu: NSMenu) {
+        let speedTitle = String(localized: "Playback Speed", bundle: .module)
+        let speeds = NSMenu(title: speedTitle)
+        let step = PlayerSession.rateLabel(PlayerSession.rateStep)
+        action(String(localized: "Slower by \(step)", bundle: .module), #selector(changeRate(_:)), in: speeds)
+            .representedObject = session.rate(offsetBySteps: -1)
+        action(String(localized: "Faster by \(step)", bundle: .module), #selector(changeRate(_:)), in: speeds)
+            .representedObject = session.rate(offsetBySteps: 1)
+        speeds.addItem(.separator())
+        let selected = session.playbackRate
+        let presets = PlayerSession.ratePresets
+        let rates = presets.contains(selected) ? presets : (presets + [selected]).sorted()
+        for rate in rates {
+            let option = action(PlayerSession.rateLabel(rate), #selector(changeRate(_:)), in: speeds)
+            option.representedObject = rate
+            option.state = rate == selected ? .on : .off
+        }
+        let label = PlayerSession.rateLabel(selected)
+        let title = String(localized: "Playback Speed · \(label)", bundle: .module)
+        let rateItem = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        rateItem.submenu = speeds
+        menu.addItem(rateItem)
     }
 
     @discardableResult private func action(_ title: String, _ selector: Selector, in menu: NSMenu) -> NSMenuItem {
@@ -93,7 +109,11 @@ final class PlayerStatusItem: NSObject, NSMenuDelegate, NSMenuItemValidation {
     @objc private func showCaptions() { session.overlay.toggle() }
     @objc private func lock() { session.overlay.locked.toggle() }
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
-        item.action != #selector(autoHide) || session.liveCaptions == nil
+        switch item.action {
+        case #selector(autoHide): return session.liveCaptions == nil
+        case #selector(changeRate(_:)): return item.representedObject != nil
+        default: return true
+        }
     }
     @objc private func autoHide() { session.overlay.hideWhenPaused.toggle() }
     @objc private func changeRate(_ sender: NSMenuItem) {
