@@ -78,28 +78,37 @@ struct StreamingSpeechAcceptance {
         let packets: AsyncThrowingStream<LiveAudioPacket, Error>
         let sender: AsyncThrowingStream<LiveAudioPacket, Error>.Continuation
         private var producer: Task<Void, Never>?
-        let paused = Mutex(false)
+        let progress = Mutex((seconds: 0.0, paused: false))
+        private let offset: Double
+        private let playbackTicks: Int
 
-        init() { (packets, sender) = AsyncThrowingStream.makeStream() }
+        init(offset: Double = 32, playbackTicks: Int = 70) {
+            self.offset = offset
+            self.playbackTicks = playbackTicks
+            (packets, sender) = AsyncThrowingStream.makeStream()
+        }
         func start() throws {
             let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
                 .deletingLastPathComponent().appendingPathComponent("testdata")
             let files = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
             let file = try AVAudioFile(forReading: #require(files.first { $0.pathExtension == "m4b" }))
             let rate = file.processingFormat.sampleRate
-            file.framePosition = AVAudioFramePosition(32 * rate)
+            file.framePosition = AVAudioFramePosition(offset * rate)
             let sender = sender
+            let playbackTicks = playbackTicks
             producer = Task {
                 do {
                     for tick in 0..<240 {
                         try Task.checkCancellation()
                         var buffer: AVAudioPCMBuffer?
-                        if tick < 70 {
+                        if tick < playbackTicks {
                             let pcm = try #require(AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(rate / 10)))
                             try file.read(into: pcm)
                             buffer = pcm
-                        } else if tick == 70 { self.paused.withLock { $0 = true } }
-                        sender.yield(LiveAudioPacket(buffer: buffer, time: Double(tick) / 10))
+                        }
+                        let time = Double(tick) / 10
+                        self.progress.withLock { $0 = (time, tick >= playbackTicks) }
+                        sender.yield(LiveAudioPacket(buffer: buffer, time: time))
                         try await Task.sleep(for: .milliseconds(75))
                     }
                     sender.finish(throwing: NSError(domain: "No live final during the pause", code: 1))
@@ -125,9 +134,30 @@ struct StreamingSpeechAcceptance {
         }
         let heard = Heard(), source = PausedPlayer()
         try await LiveTranscription.run(capture: source, onResult: { cues, final in
-            if await heard.add(cues, final: final, paused: source.paused.withLock { $0 }) { source.finish(throwing: nil) }
+            if await heard.add(cues, final: final, paused: source.progress.withLock { $0.paused }) {
+                source.finish(throwing: nil)
+            }
         }, onStatus: { _ in })
         #expect(await heard.draftSecondsDuringPlayback.count >= 2)
         #expect(await !heard.text.isEmpty)
+    }
+
+    @Test func continuousSpeechFinalizesAnOlderPrefixBeforePlaybackStops() async throws {
+        let source = PausedPlayer(offset: 102, playbackTicks: 220)
+        let firstFinal = Mutex<Double?>(nil)
+        let followingDraft = Mutex(false)
+        try await LiveTranscription.run(capture: source, onResult: { cues, final in
+            guard cues.contains(where: { !$0.text.isEmpty }) else { return }
+            let progress = source.progress.withLock { $0 }
+            if final {
+                firstFinal.withLock { $0 = $0 ?? progress.seconds }
+            } else if firstFinal.withLock({ $0 != nil }), !progress.paused {
+                followingDraft.withLock { $0 = true }
+                source.finish(throwing: nil)
+            }
+        }, onStatus: { _ in })
+        let settledAt = try #require(firstFinal.withLock { $0 })
+        #expect(settledAt < 12)
+        #expect(followingDraft.withLock { $0 })
     }
 }
